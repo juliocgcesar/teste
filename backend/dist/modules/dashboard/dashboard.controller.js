@@ -1,13 +1,18 @@
+import { obterDashboardConsolidado } from './dashboard.consolidado.js';
+import { tratarErroTecnico } from '../../shared/http/errors.js';
 import { registrarFalha } from '../../shared/logging/logger.js';
 import { enviarJson as jsonCompartilhado } from '../../shared/http/json.js';
 import { obterIndicadores } from './dashboard.service.js';
 import { responderErroHttp } from '../../shared/http/errors.js';
 import { buscarPendencias } from './dashboard.pendencias.js';
-/** Responde o painel base mantendo seu envelope atual. */
-export function dashboardController(response) {
-    jsonCompartilhado(response, 200, {
-        data: {},
-    });
+/** Responde indicadores persistidos pela visão autorizada; falha não vira dado vazio. */
+export async function dashboardController(response, perfil, params) {
+    try {
+        jsonCompartilhado(response, 200, await obterDashboardConsolidado(perfil, params));
+    }
+    catch (error) {
+        tratarErroTecnico(response, error);
+    }
 }
 /** Consulta pendências existentes com falhas técnicas seguras. */
 export async function pendenciasController(response) {

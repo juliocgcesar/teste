@@ -1,3 +1,5 @@
+import { anexosRoute } from './modules/anexos/anexos.routes.js';
+import { anotacoesRoute } from './modules/anotacoes/anotacoes.routes.js';
 import { createServer } from 'node:http';
 import { notificacoesRoute } from './modules/notificacoes/notificacoes.routes.js';
 import { dashboardRoute } from './modules/dashboard/dashboard.routes.js';
@@ -9,7 +11,9 @@ import { documentosRoute } from './modules/documentos/documentos.routes.js';
 import { authRoute } from './modules/auth/auth.routes.js';
 import { usuariosRoute } from './modules/usuarios/usuarios.routes.js';
 import { auditoriaRoute } from './modules/auditoria/auditoria.routes.js';
+import { viagensRoute } from './modules/viagens/viagens.routes.js';
 import { solicitacoesRoute } from './modules/solicitacoes/solicitacoes.routes.js';
+import { relatoriosRoute } from './modules/relatorios/relatorios.routes.js';
 import { enviarErro } from './shared/http/json.js';
 import { tratarErroTecnico } from './shared/http/errors.js';
 import { comRequestId } from './shared/http/request-id.js';
@@ -19,9 +23,9 @@ import { operations, routePattern } from './shared/contract/registry.js';
 export function isolarFalhaDaRequisicao(response, operacao) {
     void operacao.catch((erro) => tratarErroTecnico(response, erro));
 }
-const handlers = { notificacoes: notificacoesRoute, auth: authRoute, usuarios: usuariosRoute, auditoria: auditoriaRoute,
+const handlers = { anotacoes: anotacoesRoute, anexos: anexosRoute, relatorios: relatoriosRoute, notificacoes: notificacoesRoute, auth: authRoute, usuarios: usuariosRoute, auditoria: auditoriaRoute,
     dashboard: dashboardRoute, svo: svoRoute, veiculos: veiculosRoute, motoristas: motoristasRoute,
-    abastecimentos: abastecimentosRoute, documentos: documentosRoute, solicitacoes: solicitacoesRoute };
+    abastecimentos: abastecimentosRoute, documentos: documentosRoute, solicitacoes: solicitacoesRoute, viagens: viagensRoute };
 const rotas = operations.map(operation => ({ path: routePattern(operation),
     methods: operations.filter(item => item.path === operation.path).map(item => item.method.toUpperCase()),
     handler: handlers[operation.modulo] }));

@@ -7,9 +7,10 @@ export async function dashboardRoute(request, response) {
     if (!usuario) {
         return;
     }
-    if (!autorizarPerfis(usuario, ['ADM', 'GESTOR_FROTA'], response))
-        return;
     const caminho = new URL(request.url ?? '', `http://${request.headers.host ?? 'localhost'}`).pathname;
+    const perfis = caminho === '/api/dashboard' ? ['ADM', 'GESTOR_FROTA', 'ATENDENTE_SVO'] : ['ADM', 'GESTOR_FROTA'];
+    if (!autorizarPerfis(usuario, perfis, response))
+        return;
     if (caminho === '/api/dashboard/graficos') {
         await dashboardGraficosController(response, new URL(request.url ?? '', 'http://localhost').searchParams);
         return;
@@ -22,5 +23,5 @@ export async function dashboardRoute(request, response) {
         await dashboardGestorController(response, new URL(request.url ?? '', 'http://localhost').searchParams);
         return;
     }
-    dashboardController(response);
+    await dashboardController(response, usuario.perfil, new URL(request.url ?? '', 'http://localhost').searchParams);
 }
