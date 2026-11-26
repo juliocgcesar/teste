@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+
+
+
+
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import "./Minhas-Viagens.css";
 
@@ -14,17 +18,19 @@ type TripListItem = {
   plate: string;
 };
 
-type DriverProfile = {
-  displayName: string;
-  role: string;
-  shift: string;
-  availability: string;
-  employeeId: string;
-  institution: string;
+type CompletedTripRecord = {
+  startedAt: Date | null;
+  finishedAt: Date;
+  initialOdometer: string | null;
+  finalOdometer: string;
+  initialPhoto: string | null;
+  finalPhoto: string;
+  hasFuelRegistration: boolean;
+  hasIncidentRegistration: boolean;
 };
 
 type TripNotification = {
-  id: number | string;
+  id: number;
   kind: "created" | "updated" | "inProgress" | "completed" | "reminder";
   title: string;
   tripId: string;
@@ -32,85 +38,31 @@ type TripNotification = {
   time: string;
 };
 
-// Configure these values in the frontend .env file when the backend is available.
-// Example: VITE_API_BASE_URL=https://your-api.example.com
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
-const API_TRIPS_PATH = import.meta.env.VITE_API_TRIPS_PATH ?? "/api/trips";
-const API_NOTIFICATIONS_PATH = import.meta.env.VITE_API_NOTIFICATIONS_PATH ?? "/api/notifications";
-const API_DRIVER_PATH = import.meta.env.VITE_API_DRIVER_PATH ?? "/api/drivers/me";
+const initialNotifications: TripNotification[] = [
+  { id: 1, kind: "created", title: "Novo transporte atribuído", tripId: "TRP-1025", detail: "Viagem agendada para 16:20", time: "Hoje, 11:40" },
+  { id: 2, kind: "reminder", title: "Lembrete da próxima viagem", tripId: "TRP-1022", detail: "SVO — Sede → Rua das Flores, 240 às 13:30", time: "Hoje, 10:15" },
+  { id: 3, kind: "updated", title: "Alteração na sua próxima viagem", tripId: "TRP-1027", detail: "Destino atualizado para Unidade de Saúde Norte", time: "Ontem, 17:02" },
+];
 
-function getApiUrl(path: string) {
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  return `${API_BASE_URL}${normalizedPath}`;
-}
+const today = new Date();
+const tomorrow = new Date(today);
+tomorrow.setDate(today.getDate() + 1);
+const formatTripDate = (date: Date) => date.toLocaleDateString("pt-BR");
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function parseApiList<T>(payload: unknown, isItem: (value: unknown) => value is T, label: string): T[] {
-  const records = Array.isArray(payload)
-    ? payload
-    : isRecord(payload) && Array.isArray(payload.data)
-      ? payload.data
-      : isRecord(payload) && Array.isArray(payload.items)
-        ? payload.items
-        : null;
-
-  if (!records || !records.every(isItem)) {
-    throw new Error(`Formato inesperado na resposta de ${label}.`);
-  }
-  return records;
-}
-
-function parseApiObject<T>(payload: unknown, isItem: (value: unknown) => value is T, label: string): T {
-  const record = isRecord(payload) && isRecord(payload.data) ? payload.data : payload;
-  if (!isItem(record)) throw new Error(`Formato inesperado na resposta de ${label}.`);
-  return record;
-}
-
-function isDriverProfile(value: unknown): value is DriverProfile {
-  return isRecord(value)
-    && typeof value.displayName === "string"
-    && typeof value.role === "string"
-    && typeof value.shift === "string"
-    && typeof value.availability === "string"
-    && typeof value.employeeId === "string"
-    && typeof value.institution === "string";
-}
-
-function isTripListItem(value: unknown): value is TripListItem {
-  return isRecord(value)
-    && typeof value.id === "string"
-    && (value.group === "Hoje" || value.group === "Próximas")
-    && (value.status === "Agendada" || value.status === "Em andamento" || value.status === "Concluída")
-    && typeof value.date === "string"
-    && typeof value.time === "string"
-    && typeof value.origin === "string"
-    && typeof value.destination === "string"
-    && typeof value.vehicle === "string"
-    && typeof value.plate === "string";
-}
-
-function isTripNotification(value: unknown): value is TripNotification {
-  return isRecord(value)
-    && (typeof value.id === "string" || typeof value.id === "number")
-    && (value.kind === "created" || value.kind === "updated" || value.kind === "inProgress" || value.kind === "completed" || value.kind === "reminder")
-    && typeof value.title === "string"
-    && typeof value.tripId === "string"
-    && typeof value.detail === "string"
-    && typeof value.time === "string";
-}
-
-async function getJson(url: string, signal?: AbortSignal): Promise<unknown> {
-  const response = await fetch(url, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-    signal,
-  });
-  if (!response.ok) throw new Error(`A API respondeu com status ${response.status}.`);
-  return response.json() as Promise<unknown>;
-}
+const initialTripListData: TripListItem[] = [
+  {
+    id: "TRP-1022", group: "Hoje", status: "Agendada", date: formatTripDate(today), time: "13:30",
+    origin: "SVO — Sede", destination: "Rua das Flores, 240", vehicle: "VF-01", plate: "PQQ-4A21",
+  },
+  {
+    id: "TRP-1025", group: "Hoje", status: "Agendada", date: formatTripDate(today), time: "15:00",
+    origin: "Laboratório Central", destination: "Hospital Universitário", vehicle: "VF-03", plate: "QRT-8B07",
+  },
+  {
+    id: "TRP-1027", group: "Próximas", status: "Agendada", date: formatTripDate(tomorrow), time: "08:00",
+    origin: "SVO — Sede", destination: "Unidade de Saúde Norte", vehicle: "VF-02", plate: "NHK-5C33",
+  },
+];
 
 
 function TruckIcon() {
@@ -234,7 +186,7 @@ function CheckIcon() {
 
 
 function LoginScreen({ onLogin }: { onLogin: () => void }) {
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState("carlos.henrique");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [notice, setNotice] = useState("");
@@ -302,7 +254,7 @@ function LoginScreen({ onLogin }: { onLogin: () => void }) {
         </form>
         <div className="profile-note">
           <span className="shield-icon"><ShieldIcon /></span>
-          <p>Entre com as credenciais fornecidas pela sua instituição.</p>
+          <p>Perfil identificado automaticamente: <strong>MOTORISTA</strong> — Carlos Henrique. Não é necessário escolher perfil.</p>
         </div>
       </section>
     </main>
@@ -322,35 +274,22 @@ function BottomNavigation({ active = "home", onHome, onTrips, onNotifications, o
 }
 
 
-function ApiLoadStatus({ isLoading, error, onRetry }: { isLoading: boolean; error: string | null; onRetry: () => void }) {
-  if (!isLoading && !error) return null;
-  return (
-    <div role={error ? "alert" : "status"} style={{ padding: "14px", border: "1px solid #d5dfeb", borderRadius: 9, background: "#fff", color: "#58718e", fontSize: 13, textAlign: "center" }}>
-      {isLoading ? "Carregando dados da API…" : <>
-        <p style={{ margin: "0 0 10px" }}>{error}</p>
-        <button type="button" onClick={onRetry} style={{ padding: "8px 12px", border: 0, borderRadius: 6, background: "#075ce5", color: "#fff", cursor: "pointer" }}>Tentar novamente</button>
-      </>}
-    </div>
-  );
-}
-
-function HomeScreen({ onViewTrip, onHome, onTrips, onNotifications, onProfile, trips, driver, isLoading, loadError, onRetry }: { onViewTrip: (trip: TripListItem) => void; onHome: () => void; onTrips: () => void; onNotifications: () => void; onProfile: () => void; trips: TripListItem[]; driver: DriverProfile | null; isLoading: boolean; loadError: string | null; onRetry: () => void }) {
+function HomeScreen({ onViewTrip, onHome, onTrips, onNotifications, onProfile, trips }: { onViewTrip: (trip: TripListItem) => void; onHome: () => void; onTrips: () => void; onNotifications: () => void; onProfile: () => void; trips: TripListItem[] }) {
   const pendingTrips = trips.filter((trip) => trip.status !== "Concluída");
   const featuredTrip = pendingTrips[0];
   const otherTrips = pendingTrips.slice(1);
   return (
     <main className="trips-page">
       <header className="trips-header">
-        <h1>{driver ? `Olá, ${driver.displayName.split(" ")[0]}` : "Olá"}</h1>
+        <h1>Olá, Carlos</h1>
         <p>Confira suas viagens de hoje.</p>
       </header>
       <section className="trips-content">
         <article className="driver-card">
-          <div><span className="eyebrow">{driver?.role ?? "PERFIL"}</span><h2>{driver?.displayName ?? "Dados do perfil indisponíveis"}</h2><p>{driver?.shift ?? ""}</p></div>
-          <span className="availability">{driver?.availability ?? "—"}</span>
+          <div><span className="eyebrow">MOTORISTA</span><h2>Carlos Henrique</h2><p>Jornada 07:00 — 17:00</p></div>
+          <span className="availability">Disponível</span>
         </article>
-        <ApiLoadStatus isLoading={isLoading} error={loadError} onRetry={onRetry} />
-        {!isLoading && !loadError && (featuredTrip ? <article className="next-trip-card">
+        {featuredTrip ? <article className="next-trip-card">
           <div className="trip-card-top"><span className="eyebrow blue-text">PRÓXIMA VIAGEM</span><span className="status-pill">{featuredTrip.status}</span></div>
           <div className="trip-title-row"><h2>#{featuredTrip.id}</h2><span className="time-pill"><CalendarIcon />{featuredTrip.time}</span></div>
           <p className="trip-destination">{featuredTrip.origin}</p>
@@ -359,9 +298,9 @@ function HomeScreen({ onViewTrip, onHome, onTrips, onNotifications, onProfile, t
           <div className="vehicle-line"><TruckIcon />Veículo {featuredTrip.vehicle} • {featuredTrip.plate}</div>
           <button className="view-trip-button" type="button" onClick={() => onViewTrip(featuredTrip)}>Ver viagem</button>
           <p className="trip-date">{featuredTrip.date} • {featuredTrip.time}</p>
-        </article> : <article className="next-trip-card"><p style={{ margin: 0 }}>Você não tem viagens pendentes.</p></article>)}
+        </article> : <article className="next-trip-card"><p style={{ margin: 0 }}>Você não tem viagens pendentes.</p></article>}
         <div className="upcoming-heading"><h2>Próximas viagens</h2><button type="button" onClick={onTrips}>Ver todas <span>›</span></button></div>
-        {!isLoading && !loadError && otherTrips.map((trip) => <button className="upcoming-trip-card" type="button" key={trip.id} onClick={() => onViewTrip(trip)} style={{ width: "100%", textAlign: "left", font: "inherit", cursor: "pointer" }}>
+        {otherTrips.map((trip) => <button className="upcoming-trip-card" type="button" key={trip.id} onClick={() => onViewTrip(trip)} style={{ width: "100%", textAlign: "left", font: "inherit", cursor: "pointer" }}>
           <div className="upcoming-top"><strong>#{trip.id}</strong><span className="status-pill">{trip.status}</span></div>
           <p className="upcoming-date">{trip.date} • {trip.time}</p>
           <div className="upcoming-route"><div><p>{trip.origin}</p><span>para</span><p>{trip.destination}</p></div><span className="route-arrow">›</span></div>
@@ -373,7 +312,7 @@ function HomeScreen({ onViewTrip, onHome, onTrips, onNotifications, onProfile, t
   );
 }
 
-function TripsListScreen({ onSelectTrip, onHome, onNotifications, onProfile, activeTab, onTabChange, trips, isLoading, loadError, onRetry }: { onSelectTrip: (trip: TripListItem) => void; onHome: () => void; onNotifications: () => void; onProfile: () => void; activeTab: "Hoje" | "Próximas" | "Concluídas"; onTabChange: (tab: "Hoje" | "Próximas" | "Concluídas") => void; trips: TripListItem[]; isLoading: boolean; loadError: string | null; onRetry: () => void }) {
+function TripsListScreen({ onSelectTrip, onHome, onNotifications, onProfile, activeTab, onTabChange, trips }: { onSelectTrip: (trip: TripListItem) => void; onHome: () => void; onNotifications: () => void; onProfile: () => void; activeTab: "Hoje" | "Próximas" | "Concluídas"; onTabChange: (tab: "Hoje" | "Próximas" | "Concluídas") => void; trips: TripListItem[] }) {
   const visibleTrips = activeTab === "Hoje" ? trips.filter((trip) => trip.group === "Hoje") : activeTab === "Próximas" ? trips.filter((trip) => trip.group === "Próximas" && trip.status !== "Concluída") : trips.filter((trip) => trip.status === "Concluída");
   const tabCounts = { Hoje: trips.filter((trip) => trip.group === "Hoje").length, Próximas: trips.filter((trip) => trip.group === "Próximas" && trip.status !== "Concluída").length, Concluídas: trips.filter((trip) => trip.status === "Concluída").length };
   return (
@@ -415,13 +354,12 @@ function TripsListScreen({ onSelectTrip, onHome, onNotifications, onProfile, act
         <div className="trip-filter-tabs" role="tablist" aria-label="Filtrar viagens">
           {(["Hoje", "Próximas", "Concluídas"] as const).map((tab) => <button key={tab} type="button" role="tab" aria-selected={activeTab === tab} className={`trip-filter-tab${activeTab === tab ? " selected" : ""}`} onClick={() => onTabChange(tab)}><span>{tab}</span><small>{tabCounts[tab]}</small></button>)}
         </div>
-        <ApiLoadStatus isLoading={isLoading} error={loadError} onRetry={onRetry} />
-        {!isLoading && !loadError && (visibleTrips.length ? visibleTrips.map((trip) => <button className="trip-list-card" type="button" key={trip.id} onClick={() => onSelectTrip(trip)} aria-label={`Ver detalhes da viagem ${trip.id}`}>
+        {visibleTrips.length ? visibleTrips.map((trip) => <button className="trip-list-card" type="button" key={trip.id} onClick={() => onSelectTrip(trip)} aria-label={`Ver detalhes da viagem ${trip.id}`}>
           <div className="trip-list-card-head"><strong>#{trip.id}</strong><span className={`trip-card-status${trip.status === "Agendada" ? " scheduled" : trip.status === "Em andamento" ? " progress" : ""}`}>{trip.status}</span></div>
           <p className="trip-list-date">{trip.date} • {trip.time}</p>
           <div className="trip-list-route"><div><p>{trip.origin}</p><small>para</small><p>{trip.destination}</p></div><span className="trip-list-chevron" aria-hidden="true">›</span></div>
           <div className="trip-list-vehicle">Veículo {trip.vehicle} • {trip.plate}</div>
-        </button>) : <div className="trip-list-empty">Nenhuma viagem nesta categoria.</div>)}
+        </button>) : <div className="trip-list-empty">Nenhuma viagem nesta categoria.</div>}
       </section>
       <BottomNavigation active="trips" onHome={onHome} onTrips={() => onTabChange("Hoje")} onNotifications={onNotifications} onProfile={onProfile} />
     </main>
@@ -479,7 +417,7 @@ function DetailsScreen({ trip, onBack, onStart, onContinue, onHome, onTrips, onN
           <div className="detail-title-row"><h2>#{trip.id}</h2><span className="status-pill">{hasFinished ? "Finalizada" : hasStarted ? "Em andamento" : "Agendada"}</span></div>
           <div className="detail-row"><span>Data</span><strong>{trip.date}</strong></div>
           <div className="detail-row"><span>Horário</span><strong>{trip.time}</strong></div>
-          <div className="detail-row"><span>Finalidade</span><strong>—</strong></div>
+          <div className="detail-row"><span>Finalidade</span><strong>Atendimento institucional</strong></div>
         </article>
         <article className="detail-card">
           <p className="detail-section-label">TRAJETO</p>
@@ -515,7 +453,7 @@ function DetailsScreen({ trip, onBack, onStart, onContinue, onHome, onTrips, onN
         {hasFinished ? (
           <>
             <button className="start-trip-button" type="button" disabled><CheckIcon /> VIAGEM FINALIZADA</button>
-            <p>Status recebido da API: concluída.</p>
+            <p>Esta viagem foi encerrada com sucesso.</p>
           </>
         ) : (
           <>
@@ -617,7 +555,7 @@ function InProgressScreen({
 
       <header className="trips-header in-progress-header">
         <h1>Viagem em andamento</h1>
-        <p>Os registros operacionais ficarão disponíveis após a integração com a API.</p>
+        <p>Os status são atualizados conforme você registra as ações.</p>
       </header>
 
       <section className="trips-content in-progress-content">
@@ -672,15 +610,16 @@ function InProgressScreen({
   );
 }
 
-function IncidentRegistrationScreen({ trip, onBack }: { trip: TripListItem; onBack: () => void }) {
+function IncidentRegistrationScreen({ trip, onBack, onSubmit }: { trip: TripListItem; onBack: () => void; onSubmit: () => void }) {
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [description, setDescription] = useState("");
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [captureOpen, setCaptureOpen] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
-  const [saveNotice, setSaveNotice] = useState("");
-  const dateText = "Disponível após integração";
-  const timeText = "Disponível após integração";
+  const [registeredAt] = useState(() => new Date());
+  const dateText = registeredAt.toLocaleDateString("pt-BR");
+  const timeText = registeredAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
   function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -693,11 +632,16 @@ function IncidentRegistrationScreen({ trip, onBack }: { trip: TripListItem; onBa
     event.currentTarget.value = "";
   }
 
+  function handleCapturePhoto() {
+    setPhotoPreview(DEMO_ODOMETER_IMAGE);
+    setCaptureOpen(false);
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitAttempted(true);
     if (!description.trim()) return;
-    setSaveNotice("A API de gravação ainda não está disponível. Nenhuma ocorrência foi salva.");
+    onSubmit();
   }
 
   return (
@@ -750,7 +694,6 @@ function IncidentRegistrationScreen({ trip, onBack }: { trip: TripListItem; onBa
         .incident-submit-button { width: 100%; min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 9px; border: 0; border-radius: 8px; background: #125be5; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
         .incident-submit-button:hover { background: #0d4fcf; }
         .incident-submit-button svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-        .incident-save-notice { margin: 0 14px 8px; color: #9a5800; font-size: 12px; text-align: center; }
         .incident-hidden-input { display: none; }
         .incident-capture-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; min-height: 100dvh; padding: 16px 12px; background: rgba(15,29,48,.76); color: #f7f9fc; }
         .incident-capture-card { display: flex; flex-direction: column; width: min(100%,390px); max-height: calc(100dvh - 32px); padding: 10px 12px 14px; overflow-y: auto; border-radius: 15px; background: #182536; box-shadow: 0 18px 44px rgba(0,0,0,.28); }
@@ -771,6 +714,26 @@ function IncidentRegistrationScreen({ trip, onBack }: { trip: TripListItem; onBa
         <h1>Registrar ocorrência</h1>
       </header>
 
+      {captureOpen && (
+        <section className="incident-capture-overlay" role="dialog" aria-modal="true" aria-label="Captura da foto da ocorrência">
+          <div className="incident-capture-card">
+            <header className="incident-capture-header">
+              <span>Adicionar foto (opcional)</span>
+              <button className="incident-capture-close" type="button" aria-label="Fechar captura" onClick={() => setCaptureOpen(false)}>×</button>
+            </header>
+            <div className="incident-capture-viewfinder">
+              <span className="incident-capture-label">câmera simulada</span>
+              <CameraIcon />
+              <p className="incident-capture-instruction">Aponte para o painel do veículo e enquadre o problema.</p>
+            </div>
+            <div className="incident-capture-action">
+              <button className="incident-capture-button" type="button" aria-label="Toque para capturar a foto" onClick={handleCapturePhoto}><CameraIcon /></button>
+              <span>Toque para capturar a foto</span>
+            </div>
+          </div>
+        </section>
+      )}
+
       <form className="trips-content incident-content" onSubmit={handleSubmit} noValidate>
         <article className="incident-form-card incident-record-card">
           <p className="detail-section-label">REGISTRO VINCULADO</p>
@@ -784,7 +747,7 @@ function IncidentRegistrationScreen({ trip, onBack }: { trip: TripListItem; onBa
         <article className="incident-form-card incident-description-card">
           <label htmlFor="incident-description">Descrição da ocorrência</label>
           <textarea id="incident-description" className={submitAttempted && !description.trim() ? "has-error" : ""} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Descreva o problema identificado no veículo." aria-invalid={submitAttempted && !description.trim()} />
-          <p className={`incident-required-note ${submitAttempted && !description.trim() ? "has-error" : ""}`}>{submitAttempted && !description.trim() ? "Informe a descrição da ocorrência." : "Campo obrigatório. O texto fica apenas nesta tela."}</p>
+          <p className={`incident-required-note ${submitAttempted && !description.trim() ? "has-error" : ""}`}>{submitAttempted && !description.trim() ? "Informe a descrição da ocorrência." : "Campo obrigatório."}</p>
         </article>
 
         <article className="incident-form-card incident-photo-card">
@@ -792,17 +755,17 @@ function IncidentRegistrationScreen({ trip, onBack }: { trip: TripListItem; onBa
           <div className="incident-photo-box">
             {photoPreview ? (
               <>
-                <img className="incident-photo-preview" src={photoPreview} alt="Prévia local da foto da ocorrência, ainda não enviada" />
+                <img className="incident-photo-preview" src={photoPreview} alt="Foto anexada à ocorrência" />
                 <div className="incident-photo-actions">
-                  <span className="incident-photo-registered-badge">Prévia local</span>
-                  <button className="incident-retake-button" type="button" onClick={() => setPhotoPreview(null)}>Remover prévia</button>
+                  <span className="incident-photo-registered-badge"><CheckIcon />Foto registrada</span>
+                  <button className="incident-retake-button" type="button" onClick={() => setCaptureOpen(true)}><span aria-hidden="true">↻</span>Tirar novamente</button>
                 </div>
               </>
             ) : (
               <>
                 <span className="incident-camera-placeholder"><CameraIcon /></span>
                 <p className="incident-photo-copy">Se possível, fotografe o problema identificado no veículo.</p>
-                <button className="incident-camera-button" type="button" onClick={() => cameraInputRef.current?.click()}><CameraIcon />Tirar foto do painel</button>
+                <button className="incident-camera-button" type="button" onClick={() => setCaptureOpen(true)}><CameraIcon />Tirar foto do painel</button>
                 <button className="incident-file-button" type="button" onClick={() => fileInputRef.current?.click()}><ImageIcon />Usar arquivo do dispositivo</button>
               </>
             )}
@@ -816,7 +779,6 @@ function IncidentRegistrationScreen({ trip, onBack }: { trip: TripListItem; onBa
           <span>A ocorrência será enviada ao responsável da operação junto com a viagem e o veículo.</span>
         </div>
       </form>
-      {saveNotice && <p className="incident-save-notice" role="status">{saveNotice}</p>}
       <footer className="incident-footer">
         <button className="incident-submit-button" type="button" onClick={(event) => event.currentTarget.closest(".incident-registration-page")?.querySelector("form")?.requestSubmit()}><IncidentIcon />Registrar ocorrência</button>
       </footer>
@@ -824,13 +786,17 @@ function IncidentRegistrationScreen({ trip, onBack }: { trip: TripListItem; onBa
   );
 }
 
+const FUEL_RECEIPT_DEMO_IMAGE = "data:image/png;base64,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";
+
 function FuelRegistrationScreen({
   trip,
   onBack,
+  onSubmit,
   showMissingErrors = false,
 }: {
   trip: TripListItem;
   onBack: () => void;
+  onSubmit: () => void;
   showMissingErrors?: boolean;
 }) {
   const receiptInputRef = useRef<HTMLInputElement>(null);
@@ -838,18 +804,26 @@ function FuelRegistrationScreen({
   const [quantity, setQuantity] = useState("");
   const [total, setTotal] = useState("");
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const [demoOdometerPhoto, setDemoOdometerPhoto] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(showMissingErrors);
-  const [saveNotice, setSaveNotice] = useState("");
+  const [registeredAt] = useState(() => new Date());
 
   function handleReceiptChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") setReceiptPreview(reader.result);
-    };
-    reader.readAsDataURL(file);
-    event.currentTarget.value = "";
+    setReceiptPreview(URL.createObjectURL(file));
+    setDemoOdometerPhoto(false);
+  }
+
+  function handleDemoCapture() {
+    setCaptureOpen(true);
+  }
+
+  function handleCapturePhoto() {
+    setReceiptPreview(null);
+    setDemoOdometerPhoto(true);
+    setCaptureOpen(false);
   }
 
   function parseAmount(value: string) {
@@ -862,13 +836,13 @@ function FuelRegistrationScreen({
     const liters = parseAmount(quantity);
     const amount = parseAmount(total);
     setSubmitAttempted(true);
-    const photoMissing = !receiptPreview;
+    const photoMissing = !demoOdometerPhoto && !receiptPreview;
     if (!Number.isFinite(km) || km <= 0 || !Number.isFinite(liters) || liters <= 0 || !Number.isFinite(amount) || amount <= 0 || photoMissing) return;
-    setSaveNotice("A API de gravação ainda não está disponível. Nenhum abastecimento foi salvo.");
+    onSubmit();
   }
 
-  const dateText = "Disponível após integração";
-  const timeText = "Disponível após integração";
+  const dateText = registeredAt.toLocaleDateString("pt-BR");
+  const timeText = registeredAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
   return (
     <main className="trips-page fuel-registration-page">
@@ -921,8 +895,6 @@ function FuelRegistrationScreen({
         .fuel-register-footer { flex: 0 0 auto; padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #d5dfeb; background: #f7f8fa; }
         .fuel-register-button { width: 100%; min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 9px; border: 0; border-radius: 8px; background: #125be5; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
         .fuel-register-button:hover { background: #0d4fcf; }
-        .fuel-register-button:disabled { background: #80a8eb; cursor: not-allowed; }
-        .fuel-save-notice { margin: 0 14px 8px; color: #9a5800; font-size: 12px; text-align: center; }
         .fuel-register-button svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
         .fuel-hidden-input { display: none; }
         .fuel-capture-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; min-height: 100dvh; padding: 16px 12px; background: rgba(15, 29, 48, .76); color: #f7f9fc; }
@@ -943,6 +915,26 @@ function FuelRegistrationScreen({
         <button className="details-back fuel-back" type="button" onClick={onBack}><span aria-hidden="true">‹</span> Voltar</button>
         <h1>Registrar abastecimento</h1>
       </header>
+
+      {captureOpen && (
+        <section className="fuel-capture-overlay" role="dialog" aria-modal="true" aria-label="Captura da foto do odômetro">
+          <div className="fuel-capture-card">
+            <header className="fuel-capture-header">
+              <span>Foto do odômetro</span>
+              <button className="fuel-capture-close" type="button" aria-label="Fechar captura" onClick={() => setCaptureOpen(false)}>×</button>
+            </header>
+            <div className="fuel-capture-viewfinder">
+              <span className="fuel-capture-label">câmera simulada</span>
+              <CameraIcon />
+              <p className="fuel-capture-instruction">Aponte para o painel do veículo e enquadre o odômetro.</p>
+            </div>
+            <div className="fuel-capture-action">
+              <button className="fuel-capture-button" type="button" aria-label="Toque para capturar a foto" onClick={handleCapturePhoto}><CameraIcon /></button>
+              <span>Toque para capturar a foto</span>
+            </div>
+          </div>
+        </section>
+      )}
 
       <form className="trips-content fuel-content" onSubmit={handleSubmit}>
         <article className="fuel-form-card">
@@ -983,32 +975,31 @@ function FuelRegistrationScreen({
 
         <article className="fuel-form-card fuel-receipt-card">
           <label>Foto do odômetro</label>
-          <div className={`fuel-receipt-box ${submitAttempted && !receiptPreview ? "has-error" : ""}`}>
-            {receiptPreview ? (
+          <div className={`fuel-receipt-box ${submitAttempted && !demoOdometerPhoto && !receiptPreview ? "has-error" : ""}`}>
+            {(demoOdometerPhoto || receiptPreview) ? (
               <>
                 <div className="fuel-odometer-photo-preview">
-                  <img src={receiptPreview} alt="Prévia local da foto do odômetro, ainda não enviada" />
+                  {demoOdometerPhoto ? <img className="odometer-demo-image" src={FUEL_RECEIPT_DEMO_IMAGE} alt="Comprovante de abastecimento demonstrativo com odômetro zerado" /> : <img src={receiptPreview ?? ""} alt="Foto registrada do odômetro" />}
                 </div>
                 <div className="fuel-photo-controls">
-                  <span className="fuel-photo-badge">Prévia local</span>
-                  <button className="fuel-retake-photo" type="button" onClick={() => setReceiptPreview(null)}>Remover prévia</button>
+                  <span className="fuel-photo-badge"><CheckIcon />Foto registrada</span>
+                  <button className="fuel-retake-photo" type="button" onClick={() => { setDemoOdometerPhoto(false); setReceiptPreview(null); handleDemoCapture(); }}><span aria-hidden="true">↻</span>Tirar novamente</button>
                 </div>
               </>
             ) : (
               <>
                 <span className="fuel-camera-placeholder"><CameraIcon /></span>
                 <p className="fuel-receipt-copy">Registre uma foto do odômetro atual do veículo.</p>
-                <button className="fuel-take-photo" type="button" onClick={() => receiptInputRef.current?.click()}><CameraIcon />Tirar foto do painel</button>
+                <button className="fuel-take-photo" type="button" onClick={handleDemoCapture}><CameraIcon />Tirar foto do painel</button>
                 <button className="fuel-file-button" type="button" onClick={() => receiptInputRef.current?.click()}><ImageIcon />Usar arquivo do dispositivo</button>
               </>
             )}
             <input ref={receiptInputRef} className="fuel-hidden-input" type="file" accept="image/*" capture="environment" onChange={handleReceiptChange} aria-label="Tirar foto ou selecionar imagem do odômetro"/>
-            {submitAttempted && !receiptPreview && <p className="fuel-photo-error" role="alert">Selecione uma foto do odômetro.</p>}
+            {submitAttempted && !demoOdometerPhoto && !receiptPreview && <p className="fuel-photo-error" role="alert">Envie uma foto do odômetro para registrar o abastecimento.</p>}
           </div>
         </article>
         <div aria-hidden="true" style={{ height: 2, flex: "0 0 2px" }} />
       </form>
-      {saveNotice && <p className="fuel-save-notice" role="status">{saveNotice}</p>}
       <footer className="fuel-register-footer">
         <button className="fuel-register-button" type="button" onClick={(event) => {
           const form = event.currentTarget.closest(".fuel-registration-page")?.querySelector("form");
@@ -1019,29 +1010,52 @@ function FuelRegistrationScreen({
   );
 }
 
+const DEMO_ODOMETER_IMAGE = "data:image/jpeg;base64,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";
+
+
+function OdometerDemoImage() {
+  return (
+    <img
+      className="odometer-demo-image"
+      src={DEMO_ODOMETER_IMAGE}
+      alt="Painel de veículo com odômetro inicial marcando 000067 quilômetros"
+    />
+  );
+}
 
 
 function FinishTripScreen({
   trip,
   onBack,
+  onConfirm,
   initialOdometer,
   startedAt,
 }: {
   trip: TripListItem;
   onBack: () => void;
+  onConfirm: (finalOdometer: string, photo: string) => void;
   initialOdometer: string | null;
   startedAt: Date | null;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [finalOdometer, setFinalOdometer] = useState("");
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [demoPhoto, setDemoPhoto] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(false);
   const initialKm = Number(initialOdometer ?? 0);
   const parsedFinalKm = Number(finalOdometer.trim().replace(",", "."));
   const kmEntered = finalOdometer.trim() !== "" && Number.isFinite(parsedFinalKm);
   const kmNotLower = kmEntered && parsedFinalKm >= initialKm;
-  const photoRegistered = photoPreview !== null;
+  const photoRegistered = demoPhoto || photoPreview !== null;
+  const canConfirm = kmEntered && kmNotLower && photoRegistered;
   const distance = kmNotLower ? parsedFinalKm - initialKm : null;
   const startTime = startedAt?.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) ?? "—";
+
+  function handleCapture() {
+    setPhotoPreview(null);
+    setDemoPhoto(true);
+    setCaptureOpen(false);
+  }
 
   function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
     const selectedPhoto = event.currentTarget.files?.[0];
@@ -1053,6 +1067,7 @@ function FinishTripScreen({
     reader.onload = () => {
       if (typeof reader.result === "string") {
         setPhotoPreview(reader.result);
+        setDemoPhoto(false);
       }
     };
     reader.readAsDataURL(selectedPhoto);
@@ -1132,6 +1147,16 @@ function FinishTripScreen({
         <h1>Finalizar viagem</h1>
       </header>
 
+      {captureOpen && (
+        <section className="finish-capture-overlay" role="dialog" aria-modal="true" aria-label="Captura da foto final do odômetro">
+          <div className="finish-capture-card">
+            <header className="finish-capture-head"><span>Foto final do odômetro</span><button className="finish-capture-close" type="button" aria-label="Fechar captura" onClick={() => setCaptureOpen(false)}>×</button></header>
+            <div className="finish-capture-viewfinder"><span className="finish-capture-label">câmera simulada</span><CameraIcon /><p className="finish-capture-instruction">Aponte para o painel do veículo e enquadre o odômetro final.</p></div>
+            <div className="finish-capture-action"><button className="finish-capture-button" type="button" aria-label="Capturar foto" onClick={handleCapture}><CameraIcon /></button><span>Toque para capturar a foto</span></div>
+          </div>
+        </section>
+      )}
+
       <section className="trips-content finish-trip-content">
         <article className="finish-trip-card">
           <div className="finish-trip-summary-head"><strong>#{trip.id}</strong><span className="finish-trip-vehicle"><TruckIcon /> {trip.vehicle} · {trip.plate}</span></div>
@@ -1155,18 +1180,18 @@ function FinishTripScreen({
           <div className="finish-photo-box">
             {photoRegistered ? (
               <>
-                <div className="finish-photo-preview"><img src={photoPreview ?? ""} alt="Prévia local da foto final do odômetro, ainda não enviada" /></div>
-                <div className="finish-photo-controls"><span className="finish-photo-badge">Prévia local</span><button className="finish-retake-button" type="button" onClick={() => setPhotoPreview(null)}>Remover prévia</button></div>
+                <div className="finish-photo-preview"><img src={demoPhoto ? DEMO_ODOMETER_IMAGE : photoPreview ?? ""} alt="Foto final do odômetro registrada" /></div>
+                <div className="finish-photo-controls"><span className="finish-photo-badge"><CheckIcon />Foto registrada</span><button className="finish-retake-button" type="button" onClick={() => setCaptureOpen(true)}><span aria-hidden="true">↻</span>Tirar novamente</button></div>
               </>
             ) : (
               <>
                 <span className="finish-camera-placeholder"><CameraIcon /></span>
                 <p className="finish-photo-copy">Registre a nova foto do painel para concluir a viagem.</p>
-                <button className="finish-take-photo" type="button" onClick={() => fileInputRef.current?.click()}><CameraIcon />Tirar foto do painel</button>
+                <button className="finish-take-photo" type="button" onClick={() => setCaptureOpen(true)}><CameraIcon />Tirar foto do painel</button>
                 <button className="finish-file-button" type="button" onClick={() => fileInputRef.current?.click()}><ImageIcon />Usar arquivo do dispositivo</button>
               </>
             )}
-            <input ref={fileInputRef} className="finish-hidden-input" type="file" accept="image/*" capture="environment" onChange={handlePhotoChange} aria-label="Escolher foto final do odômetro" />
+            <input ref={fileInputRef} className="finish-hidden-input" type="file" accept="image/*" onChange={handlePhotoChange} aria-label="Escolher foto final do odômetro" />
           </div>
         </article>
 
@@ -1183,23 +1208,40 @@ function FinishTripScreen({
       </section>
 
       <footer className="finish-footer">
-        <button className="finish-confirm-button" type="button" disabled title="Disponível quando a API de gravação estiver integrada"><CheckIcon />CONFIRMAR FINALIZAÇÃO</button>
-        <p>A finalização será habilitada quando a API de gravação estiver integrada.</p>
+        <button className="finish-confirm-button" type="button" disabled={!canConfirm} onClick={() => onConfirm(finalOdometer, demoPhoto ? DEMO_ODOMETER_IMAGE : photoPreview ?? "")}><CheckIcon />CONFIRMAR FINALIZAÇÃO</button>
+        <p>O horário de conclusão é registrado automaticamente.</p>
       </footer>
     </main>
   );
 }
 
-function StartTripScreen({ trip, onBack }: { trip: TripListItem; onBack: () => void }) {
+function StartTripScreen({ trip, onBack, onConfirm }: { trip: TripListItem; onBack: () => void; onConfirm: (odometer: string, photo: string) => void }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [odometer, setOdometer] = useState("");
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [photoName, setPhotoName] = useState("");
+  const [demoPhoto, setDemoPhoto] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(false);
   const hasValidOdometer =
     odometer.trim() !== "" &&
     Number.isFinite(Number(odometer)) &&
     Number(odometer) >= 0;
-  const photoRegistered = photoPreview !== null;
+  const photoRegistered = demoPhoto || photoPreview !== null;
+  const canConfirm = hasValidOdometer && photoRegistered;
+
+
+  function handleDemoCapture() {
+    // Abre primeiro a tela simulada de captura; a imagem só aparece ao capturar.
+    setCaptureOpen(true);
+  }
+
+
+  function handleCapturePhoto() {
+    setPhotoPreview(null);
+    setPhotoName("Foto de demonstração");
+    setDemoPhoto(true);
+    setCaptureOpen(false);
+  }
 
 
   function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
@@ -1216,9 +1258,16 @@ function StartTripScreen({ trip, onBack }: { trip: TripListItem; onBack: () => v
       if (typeof reader.result === "string") {
         setPhotoPreview(reader.result);
         setPhotoName(selectedPhoto.name);
+        setDemoPhoto(false);
       }
     };
     reader.readAsDataURL(selectedPhoto);
+  }
+
+
+  function handleConfirmStart() {
+    if (!canConfirm) return;
+    onConfirm(odometer, demoPhoto ? DEMO_ODOMETER_IMAGE : photoPreview ?? "");
   }
 
 
@@ -1544,6 +1593,29 @@ function StartTripScreen({ trip, onBack }: { trip: TripListItem; onBack: () => v
       </header>
 
 
+      {captureOpen && (
+        <section className="odometer-capture-overlay" role="dialog" aria-modal="true" aria-label="Captura da foto do odômetro">
+          <div className="odometer-capture-card">
+            <header className="odometer-capture-header">
+              <span>Foto do odômetro</span>
+              <button className="odometer-capture-close" type="button" aria-label="Fechar captura" onClick={() => setCaptureOpen(false)}>×</button>
+            </header>
+            <div className="odometer-capture-viewfinder">
+            <span className="odometer-capture-simulation-label">câmera simulada</span>
+            <CameraIcon />
+            <p className="odometer-capture-instruction">Aponte para o painel do veículo e enquadre o odômetro.</p>
+            </div>
+            <div className="odometer-capture-action">
+              <button className="odometer-capture-button" type="button" aria-label="Toque para capturar a foto" onClick={handleCapturePhoto}>
+                <CameraIcon />
+              </button>
+              <span>Toque para capturar a foto</span>
+            </div>
+          </div>
+        </section>
+      )}
+
+
       <section className="trips-content start-trip-content">
         <article className="detail-card start-summary-card">
           <div className="start-summary-title">
@@ -1586,21 +1658,25 @@ function StartTripScreen({ trip, onBack }: { trip: TripListItem; onBack: () => v
             {photoRegistered ? (
               <>
                 <div className="odometer-photo-preview">
-                  <img src={photoPreview ?? ""} alt="Prévia local da foto do odômetro, ainda não enviada" />
+                  {demoPhoto ? (
+                    <OdometerDemoImage />
+                  ) : (
+                    <img src={photoPreview ?? ""} alt="Foto registrada do odômetro" />
+                  )}
                 </div>
                 <div className="photo-registered-controls">
-                  <span className="photo-registered-badge">Prévia local</span>
-                  <button className="retake-photo-button" type="button" onClick={() => { setPhotoPreview(null); setPhotoName(""); fileInputRef.current?.click(); }}>
+                  <span className="photo-registered-badge"><CheckIcon />Foto registrada</span>
+                  <button className="retake-photo-button" type="button" onClick={() => { setDemoPhoto(false); setPhotoPreview(null); setPhotoName(""); handleDemoCapture(); }}>
                     <span aria-hidden="true">↻</span>Tirar novamente
                   </button>
                 </div>
-                {photoName && <p className="photo-help">{photoName}</p>}
+                {photoName && !demoPhoto && <p className="photo-help">{photoName}</p>}
               </>
             ) : (
               <>
                 <div className="camera-placeholder"><CameraIcon /></div>
                 <p className="photo-help">A foto do painel é obrigatória para iniciar a viagem.</p>
-                <button className="take-photo-button" type="button" onClick={() => fileInputRef.current?.click()}>
+                <button className="take-photo-button" type="button" onClick={handleDemoCapture}>
                   <CameraIcon /><span>Tirar foto do painel</span>
                 </button>
                 <input
@@ -1608,8 +1684,7 @@ function StartTripScreen({ trip, onBack }: { trip: TripListItem; onBack: () => v
                   className="visually-hidden-input"
                   type="file"
                   accept="image/*"
-                  capture="environment"
-                  aria-label="Tirar ou escolher imagem do odômetro"
+                  aria-label="Escolher imagem do odômetro"
                   onChange={handlePhotoChange}
                 />
                 <button className="choose-file-button" type="button" onClick={() => fileInputRef.current?.click()}>
@@ -1631,10 +1706,10 @@ function StartTripScreen({ trip, onBack }: { trip: TripListItem; onBack: () => v
               </p>
         </div>
         <div className="start-trip-footer">
-          <button className="confirm-start-button" type="button" disabled aria-disabled="true" title="Disponível quando a API de gravação estiver integrada">
+          <button className="confirm-start-button" type="button" onClick={handleConfirmStart} disabled={!canConfirm} aria-disabled={!canConfirm}>
             <CheckIcon /><span>CONFIRMAR INÍCIO</span>
           </button>
-          <p>O início será habilitado quando a API de gravação estiver integrada.</p>
+          <p>O horário de saída é registrado automaticamente ao confirmar.</p>
         </div>
       </div>
             </section>
@@ -1655,6 +1730,8 @@ function CompletedTripScreen({
   finalOdometer,
   initialPhoto,
   finalPhoto,
+  hasFuelRegistration,
+  hasIncidentRegistration,
   onHome,
   onTrips,
   onNotifications,
@@ -1667,6 +1744,8 @@ function CompletedTripScreen({
   finalOdometer: string | null;
   initialPhoto: string | null;
   finalPhoto: string | null;
+  hasFuelRegistration: boolean;
+  hasIncidentRegistration: boolean;
   onHome: () => void;
   onTrips: () => void;
   onNotifications: () => void;
@@ -1676,7 +1755,9 @@ function CompletedTripScreen({
   const endTime = finishedAt?.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) ?? "—";
   const initialKm = Number((initialOdometer ?? "0").trim().replace(",", "."));
   const finalKm = Number((finalOdometer ?? "0").trim().replace(",", "."));
-  const distance = initialOdometer !== null && finalOdometer !== null && Number.isFinite(initialKm) && Number.isFinite(finalKm) ? Math.max(0, finalKm - initialKm) : null;
+  const distance = Number.isFinite(initialKm) && Number.isFinite(finalKm) ? Math.max(0, finalKm - initialKm) : 0;
+  const initialEvidence = initialPhoto || DEMO_ODOMETER_IMAGE;
+  const finalEvidence = finalPhoto || DEMO_ODOMETER_IMAGE;
 
   return (
     <main className="trips-page trip-details-page completed-trip-page">
@@ -1697,7 +1778,7 @@ function CompletedTripScreen({
         .completed-notice p { margin: 0; font-size: 11px; line-height: 1.4; }
       `}</style>
       <header className="trips-header details-header completed-header">
-        <div className="completed-toast" role="status" aria-live="polite"><CheckIcon /><span>Dados da viagem concluída.</span></div>
+        <div className="completed-toast" role="status" aria-live="polite"><CheckIcon /><span>Viagem concluída com sucesso.</span></div>
         <h1>Detalhes da viagem</h1>
       </header>
       <section className="trips-content details-content">
@@ -1705,7 +1786,7 @@ function CompletedTripScreen({
           <div className="detail-title-row"><h2>#{trip.id}</h2><span className="completed-status">Concluída</span></div>
           <div className="detail-row"><span>Data</span><strong>{trip.date}</strong></div>
           <div className="detail-row"><span>Horário</span><strong>{trip.time}</strong></div>
-          <div className="detail-row"><span>Finalidade</span><strong>—</strong></div>
+          <div className="detail-row"><span>Finalidade</span><strong>Atendimento institucional</strong></div>
         </article>
         <article className="detail-card">
           <p className="detail-section-label">TRAJETO</p>
@@ -1725,17 +1806,15 @@ function CompletedTripScreen({
           <div className="detail-row"><span>KM inicial</span><strong>{initialOdometer ?? "—"} km</strong></div>
           <div className="detail-row"><span>Conclusão</span><strong>{endTime}</strong></div>
           <div className="detail-row"><span>KM final</span><strong>{finalOdometer ?? "—"} km</strong></div>
-          <div className="detail-row"><span>Distância percorrida</span><strong style={{ color: "#075ce5" }}>{distance === null ? "—" : `${distance} km`}</strong></div>
+          <div className="detail-row"><span>Distância percorrida</span><strong style={{ color: "#075ce5" }}>{distance} km</strong></div>
         </article>
         <article className="detail-card completed-evidence-card">
           <p className="detail-section-label">EVIDÊNCIAS</p>
-          {initialPhoto || finalPhoto ? <>
-            {initialPhoto && <div className="completed-evidence-row"><span className="completed-evidence-label">Foto inicial</span><img src={initialPhoto} alt="Foto do odômetro no início da viagem" /></div>}
-            {finalPhoto && <div className="completed-evidence-row"><span className="completed-evidence-label">Foto final</span><img src={finalPhoto} alt="Foto do odômetro no encerramento da viagem" /></div>}
-          </> : <div className="trip-list-empty">Nenhuma foto recebida da API.</div>}
+          <div className="completed-evidence-row"><span className="completed-evidence-label"><CheckIcon />Foto inicial registrada</span><img src={initialEvidence} alt="Foto do odômetro no início da viagem" /></div>
+          <div className="completed-evidence-row"><span className="completed-evidence-label"><CheckIcon />Foto final registrada</span><img src={finalEvidence} alt="Foto do odômetro no encerramento da viagem" /></div>
         </article>
-        <article className="detail-card"><p className="detail-section-label">ABASTECIMENTOS REGISTRADOS</p><div className="trip-list-empty">Nenhum abastecimento recebido da API.</div></article>
-        <article className="detail-card"><p className="detail-section-label">OCORRÊNCIAS REGISTRADAS</p><div className="trip-list-empty">Nenhuma ocorrência recebida da API.</div></article>
+        <article className="detail-card"><p className="detail-section-label">ABASTECIMENTOS REGISTRADOS</p><p style={{ margin: 0, color: "#58718e", fontSize: 13 }}>{hasFuelRegistration ? "Abastecimento registrado nesta viagem." : "Nenhum abastecimento registrado."}</p></article>
+        <article className="detail-card"><p className="detail-section-label">OCORRÊNCIAS REGISTRADAS</p><p style={{ margin: 0, color: "#58718e", fontSize: 13 }}>{hasIncidentRegistration ? "Ocorrência registrada nesta viagem." : "Nenhuma ocorrência registrada."}</p></article>
         <div className="completed-notice"><AlertIcon /><p>Viagem concluída, disponível para validação do responsável. Não é possível editar uma viagem concluída.</p></div>
       </section>
       <BottomNavigation active="none" onHome={onHome} onTrips={onTrips} onNotifications={onNotifications} onProfile={onProfile} />
@@ -1753,7 +1832,7 @@ function LogoutIcon() {
 }
 
 
-function ProfileScreen({ onHome, onTrips, onNotifications, onLogout, driver }: { onHome: () => void; onTrips: () => void; onNotifications: () => void; onLogout: () => void; driver: DriverProfile | null }) {
+function ProfileScreen({ onHome, onTrips, onNotifications, onLogout }: { onHome: () => void; onTrips: () => void; onNotifications: () => void; onLogout: () => void }) {
   return (
     <main className="trips-page profile-page">
       <style>{`
@@ -1789,17 +1868,16 @@ function ProfileScreen({ onHome, onTrips, onNotifications, onLogout, driver }: {
       <header className="trips-header profile-header"><h1>Perfil</h1><p>Dados básicos da sua conta.</p></header>
       <section className="trips-content profile-content" aria-label="Dados do perfil">
         <article className="profile-summary-card">
-          <div className="profile-identity"><span className="profile-avatar"><UserIcon /></span><div className="profile-name"><strong>{driver?.displayName ?? "Dados indisponíveis"}</strong><span>{driver?.role ?? ""}</span></div></div>
-          <div className="profile-status-row"><span>Status</span><span className="profile-availability">{driver?.availability ?? "—"}</span></div>
+          <div className="profile-identity"><span className="profile-avatar"><UserIcon /></span><div className="profile-name"><strong>Carlos Henrique</strong><span>Motorista</span></div></div>
+          <div className="profile-status-row"><span>Status</span><span className="profile-availability">Disponível</span></div>
         </article>
-        {!driver && <div className="trip-list-empty" role="status">Os dados do perfil aparecerão aqui quando a API estiver disponível.</div>}
-        <article className="profile-information-card" style={{ display: driver ? undefined : "none" }}>
+        <article className="profile-information-card">
           <h2>INFORMAÇÕES DA CONTA</h2>
-          <div className="profile-information-row"><span>Nome</span><strong>{driver?.displayName ?? "—"}</strong></div>
-          <div className="profile-information-row"><span>Perfil</span><strong>{driver?.role ?? "—"}</strong></div>
-          <div className="profile-information-row"><span>Identificação</span><strong>{driver?.employeeId ?? "—"}</strong></div>
-          <div className="profile-information-row"><span>Jornada cadastrada</span><strong>{driver?.shift ?? "—"}</strong></div>
-          <div className="profile-information-row"><span>Instituição</span><strong>{driver?.institution ?? "—"}</strong></div>
+          <div className="profile-information-row"><span>Nome</span><strong>Carlos Henrique</strong></div>
+          <div className="profile-information-row"><span>Perfil</span><strong>Motorista</strong></div>
+          <div className="profile-information-row"><span>Identificação</span><strong>Matrícula 04.8821</strong></div>
+          <div className="profile-information-row"><span>Jornada cadastrada</span><strong>Jornada 07:00 — 17:00</strong></div>
+          <div className="profile-information-row"><span>Instituição</span><strong>SVO</strong></div>
         </article>
         <aside className="profile-notice-card"><InfoIcon /><p>Dados cadastrais são mantidos pelo responsável da operação. O motorista não altera informações administrativas por este aplicativo.</p></aside>
         <button className="profile-logout-button" type="button" onClick={onLogout}><LogoutIcon /><span>Sair da conta</span></button>
@@ -1810,7 +1888,7 @@ function ProfileScreen({ onHome, onTrips, onNotifications, onLogout, driver }: {
 }
 
 
-function NotificationsScreen({ notifications, onHome, onTrips, onProfile, isLoading, loadError, onRetry }: { notifications: TripNotification[]; onHome: () => void; onTrips: () => void; onProfile: () => void; isLoading: boolean; loadError: string | null; onRetry: () => void }) {
+function NotificationsScreen({ notifications, onHome, onTrips, onProfile }: { notifications: TripNotification[]; onHome: () => void; onTrips: () => void; onProfile: () => void }) {
   return (
     <main className="trips-page notifications-page">
       <style>{`
@@ -1832,13 +1910,12 @@ function NotificationsScreen({ notifications, onHome, onTrips, onProfile, isLoad
       `}</style>
       <header className="trips-header notifications-header"><h1>Notificações</h1><p>Avisos das suas viagens e veículos.</p></header>
       <section className="trips-content notifications-content" aria-label="Avisos das viagens">
-        <ApiLoadStatus isLoading={isLoading} error={loadError} onRetry={onRetry} />
-        {!isLoading && !loadError && (notifications.length ? notifications.map((notification) => (
+        {notifications.length ? notifications.map((notification) => (
           <article className="notification-card" key={notification.id}>
             <span className="notification-bell"><BellIcon /></span>
             <div className="notification-copy"><strong>{notification.title}</strong><span className="notification-trip">#{notification.tripId}</span><span className="notification-detail">{notification.detail}</span><time className="notification-time">{notification.time}</time></div>
           </article>
-        )) : <div className="notifications-empty">Você não tem notificações no momento.</div>)}
+        )) : <div className="notifications-empty">Você não tem notificações no momento.</div>}
         <p className="notifications-footer-note">Somente avisos das suas atividades de transporte.</p>
       </section>
       <BottomNavigation active="notifications" onHome={onHome} onTrips={onTrips} onNotifications={() => undefined} onProfile={onProfile} />
@@ -1850,75 +1927,84 @@ function NotificationsScreen({ notifications, onHome, onTrips, onProfile, isLoad
 export default function App() {
   const [screen, setScreen] = useState<"login" | "trips" | "tripList" | "tripInfo" | "details" | "start" | "inProgress" | "fuel" | "incident" | "finish" | "completed" | "notifications" | "profile">("login");
   const [tripTab, setTripTab] = useState<"Hoje" | "Próximas" | "Concluídas">("Hoje");
-  const [selectedTrip, setSelectedTrip] = useState<TripListItem | null>(null);
-  const [tripListData, setTripListData] = useState<TripListItem[]>([]);
-  const [notifications, setNotifications] = useState<TripNotification[]>([]);
-  const [driverProfile, setDriverProfile] = useState<DriverProfile | null>(null);
-  const [apiLoading, setApiLoading] = useState(true);
-  const [apiError, setApiError] = useState<string | null>(null);
+  const [selectedTrip, setSelectedTrip] = useState<TripListItem>(initialTripListData[0]);
+  const [tripListData, setTripListData] = useState<TripListItem[]>(initialTripListData);
+  const [notifications, setNotifications] = useState<TripNotification[]>(initialNotifications);
 
-  const loadApiData = useCallback(async (signal?: AbortSignal) => {
-    setApiLoading(true);
-    setApiError(null);
-    try {
-      const [tripsPayload, notificationsPayload, driverPayload] = await Promise.all([
-        getJson(getApiUrl(API_TRIPS_PATH), signal),
-        getJson(getApiUrl(API_NOTIFICATIONS_PATH), signal),
-        getJson(getApiUrl(API_DRIVER_PATH), signal),
-      ]);
-      const trips = parseApiList(tripsPayload, isTripListItem, "viagens");
-      const nextNotifications = parseApiList(notificationsPayload, isTripNotification, "notificações");
-      const driver = parseApiObject(driverPayload, isDriverProfile, "perfil do motorista");
-      if (signal?.aborted) return;
-      setTripListData(trips);
-      setNotifications(nextNotifications);
-      setDriverProfile(driver);
-      setSelectedTrip((current) => current ? trips.find((trip) => trip.id === current.id) ?? null : null);
-    } catch {
-      if (signal?.aborted) return;
-      setApiError("Não foi possível carregar os dados da API. Verifique a conexão e tente novamente.");
-    } finally {
-      if (!signal?.aborted) setApiLoading(false);
-    }
-  }, []);
+  function addNotification(notification: Omit<TripNotification, "id" | "time">) {
+    const now = new Date();
+    const time = `Hoje, ${now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+    setNotifications((current) => [{ ...notification, id: now.getTime() + Math.random(), time }, ...current]);
+  }
+  const [hasStarted, setHasStarted] = useState(false);
+  const [showSuccess, setShowSuccess] = useState(false);
+  const [startedAt, setStartedAt] = useState<Date | null>(null);
+  const [initialOdometer, setInitialOdometer] = useState<string | null>(null);
+  const [hasFuelRegistration, setHasFuelRegistration] = useState(false);
+  const [fuelValidationRequested, setFuelValidationRequested] = useState(false);
+  const [hasFinished, setHasFinished] = useState(false);
+  const [finishedAt, setFinishedAt] = useState<Date | null>(null);
+  const [finalOdometer, setFinalOdometer] = useState<string | null>(null);
+  const [initialTripPhoto, setInitialTripPhoto] = useState<string | null>(null);
+  const [finalTripPhoto, setFinalTripPhoto] = useState<string | null>(null);
+  const [hasIncidentRegistration, setHasIncidentRegistration] = useState(false);
+  const [completedTripRecords, setCompletedTripRecords] = useState<Record<string, CompletedTripRecord>>({});
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadApiData(controller.signal);
-    return () => controller.abort();
-  }, [loadApiData]);
-
-  const hasStarted = selectedTrip?.status === "Em andamento";
-  const hasFinished = selectedTrip?.status === "Concluída";
-  const showSuccess = false;
-  const startedAt: Date | null = null;
-  const initialOdometer: string | null = null;
-  const finishedAt: Date | null = null;
-  const finalOdometer: string | null = null;
+    if (!showSuccess) return;
+    const timeoutId = window.setTimeout(() => setShowSuccess(false), 3000);
+    return () => window.clearTimeout(timeoutId);
+  }, [showSuccess]);
 
   function openTrip(trip: TripListItem) {
     setSelectedTrip(trip);
-    setScreen(trip.status === "Concluída" ? "completed" : trip.status === "Em andamento" ? "inProgress" : "details");
+    if (trip.status === "Concluída") {
+      setScreen("completed");
+      return;
+    }
+    setHasStarted(false);
+    setHasFinished(false);
+    setShowSuccess(false);
+    setStartedAt(null);
+    setFinishedAt(null);
+    setInitialOdometer(null);
+    setFinalOdometer(null);
+    setInitialTripPhoto(null);
+    setFinalTripPhoto(null);
+    setHasFuelRegistration(false);
+    setFuelValidationRequested(false);
+    setHasIncidentRegistration(false);
+    setScreen("details");
   }
 
-  if (["start", "completed", "tripInfo", "finish", "fuel", "incident", "inProgress", "details"].includes(screen) && !selectedTrip) {
-    return <TripsListScreen trips={tripListData} activeTab={tripTab} onTabChange={setTripTab} onSelectTrip={openTrip} onHome={() => setScreen("trips")} onNotifications={() => setScreen("notifications")} onProfile={() => setScreen("profile")} isLoading={apiLoading} loadError={apiError} onRetry={() => { void loadApiData(); }} />;
+  function confirmTripStart(odometer: string, photo: string) {
+    setHasStarted(true);
+    setTripListData((currentTrips) => currentTrips.map((trip) => trip.id === selectedTrip.id ? { ...trip, status: "Em andamento" } : trip));
+    addNotification({ kind: "inProgress", title: "Viagem em andamento", tripId: selectedTrip.id, detail: `A viagem para ${selectedTrip.destination} foi iniciada.` });
+    setStartedAt(new Date());
+    setInitialOdometer(odometer);
+    setInitialTripPhoto(photo);
+    setShowSuccess(true);
+    setScreen("details");
   }
 
-  if (screen === "start" && selectedTrip) {
-    return <StartTripScreen trip={selectedTrip} onBack={() => setScreen("details")} />;
+  if (screen === "start") {
+    return <StartTripScreen trip={selectedTrip} onBack={() => setScreen("details")} onConfirm={confirmTripStart} />;
   }
 
-  if (screen === "completed" && selectedTrip) {
+  if (screen === "completed") {
+    const completion = completedTripRecords[selectedTrip.id];
     return (
       <CompletedTripScreen
         trip={selectedTrip}
-        startedAt={null}
-        finishedAt={null}
-        initialOdometer={null}
-        finalOdometer={null}
-        initialPhoto={null}
-        finalPhoto={null}
+        startedAt={completion?.startedAt ?? null}
+        finishedAt={completion?.finishedAt ?? finishedAt}
+        initialOdometer={completion?.initialOdometer ?? initialOdometer}
+        finalOdometer={completion?.finalOdometer ?? finalOdometer}
+        initialPhoto={completion?.initialPhoto ?? initialTripPhoto}
+        finalPhoto={completion?.finalPhoto ?? finalTripPhoto}
+        hasFuelRegistration={completion?.hasFuelRegistration ?? hasFuelRegistration}
+        hasIncidentRegistration={completion?.hasIncidentRegistration ?? hasIncidentRegistration}
         onHome={() => setScreen("trips")}
         onTrips={() => setScreen("tripList")}
         onNotifications={() => setScreen("notifications")}
@@ -1927,35 +2013,73 @@ export default function App() {
     );
   }
 
-  if (screen === "finish" && selectedTrip) {
+  if (screen === "finish") {
     return (
       <FinishTripScreen
         trip={selectedTrip}
         onBack={() => setScreen("inProgress")}
         initialOdometer={initialOdometer}
         startedAt={startedAt}
+        onConfirm={(value, photo) => {
+          const parsedFinalKm = Number(value.trim().replace(",", "."));
+          const parsedInitialKm = Number(initialOdometer ?? 0);
+          // Segunda validação no fluxo: não conclui a viagem se o KM final for menor que o inicial.
+          if (!value.trim() || !Number.isFinite(parsedFinalKm) || parsedFinalKm < parsedInitialKm) return;
+
+          const completionTime = new Date();
+          setFinalOdometer(value);
+          setFinalTripPhoto(photo);
+          setFinishedAt(completionTime);
+          setHasFinished(true);
+          addNotification({ kind: "completed", title: "Viagem concluída", tripId: selectedTrip.id, detail: `Viagem para ${selectedTrip.destination} concluída com sucesso.` });
+          setCompletedTripRecords((records) => ({
+            ...records,
+            [selectedTrip.id]: {
+              startedAt,
+              finishedAt: completionTime,
+              initialOdometer,
+              finalOdometer: value,
+              initialPhoto: initialTripPhoto,
+              finalPhoto: photo,
+              hasFuelRegistration,
+              hasIncidentRegistration,
+            },
+          }));
+          setTripListData((currentTrips) => currentTrips.map((trip) => trip.id === selectedTrip.id ? { ...trip, status: "Concluída" } : trip));
+          setScreen("completed");
+        }}
       />
     );
   }
 
-  if (screen === "fuel" && selectedTrip) {
+  if (screen === "fuel") {
     return (
       <FuelRegistrationScreen
         trip={selectedTrip}
         onBack={() => setScreen("inProgress")}
+        showMissingErrors={fuelValidationRequested}
+        onSubmit={() => {
+          setHasFuelRegistration(true);
+          addNotification({ kind: "updated", title: "Abastecimento registrado", tripId: selectedTrip.id, detail: `Os dados do abastecimento da viagem ${selectedTrip.id} foram registrados.` });
+          setFuelValidationRequested(false);
+          setScreen("inProgress");
+        }}
       />
     );
   }
 
-  if (screen === "incident" && selectedTrip) {
-    return <IncidentRegistrationScreen trip={selectedTrip} onBack={() => setScreen("inProgress")} />;
+  if (screen === "incident") {
+    return <IncidentRegistrationScreen trip={selectedTrip} onBack={() => setScreen("inProgress")} onSubmit={() => { setHasIncidentRegistration(true); addNotification({ kind: "created", title: "Ocorrência registrada", tripId: selectedTrip.id, detail: `Uma ocorrência foi registrada na viagem ${selectedTrip.id}.` }); setScreen("inProgress"); }} />;
   }
 
-  if (screen === "inProgress" && selectedTrip) {
+  if (screen === "inProgress") {
     return (
       <InProgressScreen
         trip={selectedTrip}
-        onRecordFuel={() => setScreen("fuel")}
+        onRecordFuel={() => {
+          setFuelValidationRequested(false);
+          setScreen("fuel");
+        }}
         onReportIncident={() => setScreen("incident")}
         onHome={() => setScreen("trips")}
         onTrips={() => setScreen("tripList")}
@@ -1968,7 +2092,7 @@ export default function App() {
     );
   }
 
-  if (screen === "details" && selectedTrip) {
+  if (screen === "details") {
     return (
       <DetailsScreen
         trip={selectedTrip}
@@ -1990,11 +2114,11 @@ export default function App() {
     );
   }
 
-  if (screen === "tripInfo" && selectedTrip) return <TripInfoScreen trip={selectedTrip} onBack={() => setScreen("tripList")} onHome={() => setScreen("trips")} onTrips={() => setScreen("tripList")} onNotifications={() => setScreen("notifications")} onProfile={() => setScreen("profile")} />;
-  if (screen === "notifications") return <NotificationsScreen notifications={notifications} onHome={() => setScreen("trips")} onTrips={() => setScreen("tripList")} onProfile={() => setScreen("profile")} isLoading={apiLoading} loadError={apiError} onRetry={() => { void loadApiData(); }} />;
-  if (screen === "profile") return <ProfileScreen onHome={() => setScreen("trips")} onTrips={() => setScreen("tripList")} onNotifications={() => setScreen("notifications")} onLogout={() => setScreen("login")} driver={driverProfile} />;
-  if (screen === "tripList") return <TripsListScreen trips={tripListData} activeTab={tripTab} onTabChange={setTripTab} onSelectTrip={openTrip} onHome={() => setScreen("trips")} onNotifications={() => setScreen("notifications")} onProfile={() => setScreen("profile")} isLoading={apiLoading} loadError={apiError} onRetry={() => { void loadApiData(); }} />;
-  if (screen === "trips") return <HomeScreen trips={tripListData} driver={driverProfile} onViewTrip={openTrip} onHome={() => setScreen("trips")} onTrips={() => setScreen("tripList")} onNotifications={() => setScreen("notifications")} onProfile={() => setScreen("profile")} isLoading={apiLoading} loadError={apiError} onRetry={() => { void loadApiData(); }} />;
+  if (screen === "tripInfo") return <TripInfoScreen trip={selectedTrip} onBack={() => setScreen("tripList")} onHome={() => setScreen("trips")} onTrips={() => setScreen("tripList")} onNotifications={() => setScreen("notifications")} onProfile={() => setScreen("profile")} />;
+  if (screen === "notifications") return <NotificationsScreen notifications={notifications} onHome={() => setScreen("trips")} onTrips={() => setScreen("tripList")} onProfile={() => setScreen("profile")} />;
+  if (screen === "profile") return <ProfileScreen onHome={() => setScreen("trips")} onTrips={() => setScreen("tripList")} onNotifications={() => setScreen("notifications")} onLogout={() => setScreen("login")} />;
+  if (screen === "tripList") return <TripsListScreen trips={tripListData} activeTab={tripTab} onTabChange={setTripTab} onSelectTrip={openTrip} onHome={() => setScreen("trips")} onNotifications={() => setScreen("notifications")} onProfile={() => setScreen("profile")} />;
+  if (screen === "trips") return <HomeScreen trips={tripListData} onViewTrip={openTrip} onHome={() => setScreen("trips")} onTrips={() => setScreen("tripList")} onNotifications={() => setScreen("notifications")} onProfile={() => setScreen("profile")} />;
   return <LoginScreen onLogin={() => setScreen("trips")} />;
 }
 
