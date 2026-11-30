@@ -5,6 +5,7 @@ import {
   lerRotaAprovarSolicitacao,
   lerRotaDetalheAbastecimento,
   lerRotaHistoricoAbastecimentosVeiculo,
+  lerRotaMotorista,
 } from '../../app/routes/rotas'
 
 const perfisPorRota: Record<string, string[]> = {
@@ -19,7 +20,6 @@ const perfisPorRota: Record<string, string[]> = {
   [ROTAS.configuracoes]: ['ADM'],
   [ROTAS.auditoria]: ['ADM'],
   [ROTAS.documentosAdm]: ['ADM'],
-
   [ROTAS.dashboardGestor]: ['ADM', 'GESTOR_FROTA'],
   [ROTAS.veiculosGestor]: ['ADM', 'GESTOR_FROTA'],
   [ROTAS.motoristasGestor]: ['ADM', 'GESTOR_FROTA'],
@@ -30,8 +30,6 @@ const perfisPorRota: Record<string, string[]> = {
   [ROTAS.novaSolicitacao]: ['SOLICITANTE_INTERNO', 'ADM', 'GESTOR_FROTA'],
   [ROTAS.minhasSolicitacoes]: ['SOLICITANTE_INTERNO'],
   [ROTAS.documentosGestor]: ['ADM', 'GESTOR_FROTA'],
-
-  // Mantida temporariamente para links antigos.
   [ROTAS.svoRaiz]: ['ATENDENTE_SVO'],
   [ROTAS.svoDashboard]: ['ATENDENTE_SVO'],
   [ROTAS.svoSolicitacoes]: ['ATENDENTE_SVO'],
@@ -56,11 +54,12 @@ export function rotaConhecida(caminho: string): boolean {
   return (
     lerRotaDetalheAbastecimento(caminho) !== null ||
     lerRotaHistoricoAbastecimentosVeiculo(caminho) !== null ||
+    lerRotaMotorista(caminho) !== null ||
     lerDetalheSvo(caminho) !== null
   )
 }
 
-/** Preserva as telas compartilhadas e separa atendimento SVO da execução da equipe. */
+/** Preserva as permissões existentes; o detalhe do motorista herda as da listagem. */
 export function perfilPodeAcessar(caminho: string, perfil: string): boolean {
   // Novo: aprovação segue as mesmas permissões da lista de solicitações do gestor
   if (lerRotaAprovarSolicitacao(caminho) !== null) {
@@ -82,6 +81,9 @@ export function perfilPodeAcessar(caminho: string, perfil: string): boolean {
   }
   if (lerRotaHistoricoAbastecimentosVeiculo(caminho) !== null) {
     return perfisPorRota[ROTAS.veiculosGestor].includes(perfil);
+  }
+  if (lerRotaMotorista(caminho) !== null) {
+    return perfisPorRota[ROTAS.motoristasGestor].includes(perfil);
   }
 
   const perfisExatos = perfisPorRota[caminho]

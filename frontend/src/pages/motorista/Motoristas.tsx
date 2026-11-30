@@ -1,9 +1,15 @@
 import { DatePicker } from '../../shared/components/DatePicker';
 import { Select } from '../../shared/components/Select';
 import { IconeGestor } from '../../shared/components/IconeGestor'
-import { useRemoteData } from '../../shared/api/useRemoteData';
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { buscarMotoristas, cadastrarMotorista as salvarMotorista, removerMotorista as excluirMotorista } from "../../shared/services/motoristas.service";
+import { StatusMotorista } from '../../features/motoristas/StatusMotorista'
+import { useConsultaMotorista } from '../../features/motoristas/useConsultaMotorista';
+import { MotoristaDisponibilidade } from '../../features/motoristas/MotoristaDisponibilidade';
+import { BotaoMotorista, DialogMotorista } from '../../features/motoristas/DialogMotorista';
+import { navegar } from '../../app/routes/router';
+import { ROTAS, rotaMotorista } from '../../app/routes/rotas';
+import { obterToken } from '../../shared/services/auth.service';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { buscarMotoristas, cadastrarMotorista as salvarMotorista, editarMotorista as atualizarMotorista, removerMotorista as excluirMotorista } from "../../shared/services/motoristas.service";
 import type { MotoristaDto, CriarMotoristaDto } from "../../shared/services/motoristas.service";
 import "./Motoristas.css";
 import '../../shared/styles/cartao-identidade.css';
@@ -32,10 +38,8 @@ type Motorista = MotoristaDto & {
   historico_chamados?: HistoricoMotorista[]; historico_rotas?: HistoricoMotorista[];
 };
 
-// Novo: cadastro com e-mail do usuário MOTORISTA a ser vinculado.
-type CriarMotoristaComEmail = CriarMotoristaDto & { email?: string | null };
-
 type StatusFormularioMotorista = NonNullable<CriarMotoristaDto['status']>;
+const categoriasFormulario = ["A", "B", "C", "D", "E"] as const satisfies readonly CriarMotoristaDto['categoria_cnh'][];
 
 type NovoMotorista = {
   nome: string;
@@ -43,7 +47,7 @@ type NovoMotorista = {
   telefone: string;
   email: string;
   cnh: string;
-  categoria_cnh: string;
+  categoria_cnh: CriarMotoristaDto['categoria_cnh'] | '';
   validade_cnh: string;
   status: StatusFormularioMotorista;
 };
@@ -89,6 +93,10 @@ function categoriaCnh(motorista: Motorista) {
   return motorista.categoria_cnh ?? motorista.cnh_categoria ?? "Não informada";
 }
 
+function categoriaParaFormulario(valor: string): NovoMotorista['categoria_cnh'] {
+  return categoriasFormulario.find(categoria => categoria === valor) ?? "";
+}
+
 function formatarDataInput(valor?: string | null) {
   if (!valor) return "";
   if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) return valor;
@@ -113,7 +121,7 @@ function motoristaParaFormulario(motorista: Motorista): NovoMotorista {
     telefone: motorista.telefone ?? "",
     email: motorista.email ?? "",
     cnh: motorista.numero_cnh ?? motorista.cnh ?? "",
-    categoria_cnh: categoriaCnh(motorista) !== "Não informada" ? categoriaCnh(motorista) : "A",
+    categoria_cnh: categoriaParaFormulario(categoriaCnh(motorista)),
     validade_cnh: formatarDataInput(motorista.validade_cnh),
     status: statusValido,
   };
@@ -200,14 +208,22 @@ function historicoMotorista(motorista: Motorista) {
 }
 
 /** Separa a consulta validada da seleção, dos filtros e do cadastro confirmado. */
-export function Motoristas() {
-  const {data:motoristas,setData:setMotoristas,loading:carregando,error:erro,retry} = useRemoteData<Motorista[]>(buscarMotoristas, []);
+export function Motoristas({ motoristaId, perfil = '' }: { motoristaId?: string; perfil?: string }) {
+  if (!['ADM', 'GESTOR_FROTA'].includes(perfil)) return <p role="alert">Seu perfil não tem acesso à gestão de motoristas.</p>;
+  return <MotoristasConteudo key={`${obterToken() ?? 'sem-sessao'}:${motoristaId ?? 'lista'}`} {...(motoristaId ? { motoristaId } : {})} perfil={perfil} />;
+}
+
+function MotoristasConteudo({ motoristaId, perfil }: { motoristaId?: string; perfil: string }) {
+  const { data: registros, carregando, erro, atualizar: retry } = useConsultaMotorista(buscarMotoristas);
+  const motoristas: Motorista[] = registros ?? [];
+  const vivo = useRef(false);
+  const enviando = useRef(false);
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
   const [aviso, setAviso] = useState('');
   const [busca, setBusca] = useState("");
   const [filtroDisponibilidade, setFiltroDisponibilidade] = useState("TODOS");
   const [filtroCnh, setFiltroCnh] = useState("TODOS");
-  const [motoristaSelecionado, setMotoristaSelecionado] =
-    useState<Motorista | null>(null);
+  const motoristaSelecionado = motoristaId ? motoristas.find(item => item.id === motoristaId) : undefined;
   const [motoristaEmEdicao, setMotoristaEmEdicao] =
     useState<Motorista | null>(null);
   const [menuMotoristaAberto, setMenuMotoristaAberto] = useState<string | null>(
@@ -307,8 +323,13 @@ export function Motoristas() {
 
   async function cadastrarMotorista(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
+    if (enviando.current) return;
+    if (!novoMotorista.nome.trim() || !novoMotorista.cnh.trim()) { setErroCadastro('Nome e CNH são obrigatórios e não podem conter somente espaços.'); return; }
+    if (!novoMotorista.categoria_cnh) { setErroCadastro('Selecione uma categoria de CNH aceita pelo contrato.'); return; }
     setErroCadastro("");
+    enviando.current = true;
     setSalvandoCadastro(true);
+    const token = obterToken();
 
     try {
       const emailLimpo = novoMotorista.email.trim().toLowerCase() || null;
@@ -316,61 +337,29 @@ export function Motoristas() {
       const telefoneLimpo = novoMotorista.telefone.trim() || null;
       const statusSeguro: StatusFormularioMotorista = novoMotorista.status ?? "DISPONIVEL";
 
-      if (motoristaEmEdicao) {
-        const atualizado: Motorista = {
-          ...motoristaEmEdicao,
-          nome: novoMotorista.nome.trim(),
-          cpf: cpfLimpo,
-          telefone: telefoneLimpo,
-          email: emailLimpo,
-          cnh: novoMotorista.cnh.trim(),
-          numero_cnh: novoMotorista.cnh.trim(),
-          categoria_cnh: novoMotorista.categoria_cnh as CriarMotoristaDto['categoria_cnh'],
-          cnh_categoria: novoMotorista.categoria_cnh,
-          validade_cnh: novoMotorista.validade_cnh,
-          status: statusSeguro,
-        };
-
-        setMotoristas((atuais) =>
-          atuais.map((item) =>
-            item.id === motoristaEmEdicao.id ? atualizado : item,
-          ),
-        );
-        if (motoristaSelecionado?.id === motoristaEmEdicao.id) {
-          setMotoristaSelecionado(atualizado);
-        }
-        setAviso(
-          emailLimpo
-            ? `Dados de ${atualizado.nome} atualizados e vinculados a ${emailLimpo}.`
-            : `Dados de ${atualizado.nome} atualizados.`,
-        );
-        setNovoMotorista(cadastroInicial);
-        setMotoristaEmEdicao(null);
-        setModalCadastroAberto(false);
-        return;
-      }
-
-      // Novo: o e-mail vai junto para o backend vincular o usuário MOTORISTA.
-      const entrada: CriarMotoristaComEmail = {
+      const entrada = {
         nome: novoMotorista.nome.trim(),
         cnh: novoMotorista.cnh.trim(),
-        categoria_cnh: novoMotorista.categoria_cnh as CriarMotoristaDto['categoria_cnh'],
+        categoria_cnh: novoMotorista.categoria_cnh,
         validade_cnh: novoMotorista.validade_cnh,
         status: statusSeguro,
         cpf: cpfLimpo,
         telefone: telefoneLimpo,
-        email: emailLimpo,
       };
-      const motoristaCriado = await salvarMotorista(entrada);
-      setMotoristas((atuais) => [motoristaCriado, ...atuais]);
-      setAviso(
-        entrada.email
-          ? `Motorista cadastrado e vinculado ao acesso ${entrada.email}.`
-          : 'Motorista cadastrado com sucesso.',
-      );
+      const motoristaSalvo = motoristaEmEdicao
+        ? await atualizarMotorista(motoristaEmEdicao.id, entrada)
+        : await salvarMotorista({ ...entrada, email: emailLimpo });
+      if (!vivo.current || obterToken() !== token) return;
+      setAviso(motoristaEmEdicao
+        ? `Dados de ${motoristaSalvo.nome} atualizados.`
+        : motoristaSalvo.email
+          ? `Motorista cadastrado e vinculado ao acesso ${motoristaSalvo.email}.`
+          : 'Motorista cadastrado com sucesso.');
       setNovoMotorista(cadastroInicial);
       setModalCadastroAberto(false);
+      setMotoristaEmEdicao(null);
     } catch (erroEnvio) {
+      if (!vivo.current || obterToken() !== token) return;
       setErroCadastro(
         erroEnvio instanceof Error
           ? erroEnvio.message
@@ -379,26 +368,29 @@ export function Motoristas() {
             : "Não foi possível cadastrar o motorista.",
       );
     } finally {
-      setSalvandoCadastro(false);
+      enviando.current = false;
+      if (vivo.current && obterToken() === token) setSalvandoCadastro(false);
     }
   }
 
   async function removerMotoristaSelecionado() {
     if (!confirmacaoRemocao || confirmacaoRemocao.etapa !== 2 || removendoMotorista) return;
+    if (enviando.current) return;
+    enviando.current = true;
+    const token = obterToken();
     setRemovendoMotorista(true);
     setErroRemocao('');
     try {
       await excluirMotorista(confirmacaoRemocao.motorista.id);
-      setMotoristas(atuais => atuais.filter(item => item.id !== confirmacaoRemocao.motorista.id));
-      if (motoristaSelecionado?.id === confirmacaoRemocao.motorista.id) {
-        setMotoristaSelecionado(null);
-      }
+      if (!vivo.current || obterToken() !== token) return;
       setAviso(`Motorista ${confirmacaoRemocao.motorista.nome} removido com sucesso.`);
       setConfirmacaoRemocao(null);
     } catch (erroEnvio) {
+      if (!vivo.current || obterToken() !== token) return;
       setErroRemocao(erroEnvio instanceof Error ? erroEnvio.message : 'Não foi possível remover o motorista.');
     } finally {
-      setRemovendoMotorista(false);
+      enviando.current = false;
+      if (vivo.current && obterToken() === token) setRemovendoMotorista(false);
     }
   }
 
@@ -455,6 +447,11 @@ export function Motoristas() {
     return dias !== null && dias <= 30;
   }).length;
 
+  if (motoristaId && erro) return <p role="alert" className="motoristas-aviso motoristas-aviso--erro">{erro} <BotaoMotorista onClick={retry}>Tentar novamente</BotaoMotorista><BotaoMotorista onClick={() => navegar(ROTAS.motoristasGestor)}>Motoristas</BotaoMotorista></p>;
+  if (motoristaId && !motoristaSelecionado) {
+    return carregando ? <p role="status">Carregando motorista…</p> : <div><h1>Motorista não encontrado</h1><p role="alert">O motorista não foi encontrado na consulta permitida ao seu perfil.</p><BotaoMotorista onClick={() => navegar(ROTAS.motoristasGestor)}>Motoristas</BotaoMotorista></div>;
+  }
+
   if (motoristaSelecionado) {
     const motorista = motoristaSelecionado;
     const pendenciasDetalhadas = listaPendencias(motorista);
@@ -468,11 +465,12 @@ export function Motoristas() {
         <button
           type="button"
           className="motorista-voltar"
-          onClick={() => setMotoristaSelecionado(null)}
+          onClick={() => navegar(ROTAS.motoristasGestor)}
         >
           <span aria-hidden="true">←</span> Motoristas
         </button>
 
+        {carregando && <p role="status">Atualizando cadastro do motorista…</p>}
         <section className="motorista-detalhe-painel motorista-detalhe-perfil cartao-identidade">
           <header className="cartao-identidade__principal">
             <span className="cartao-identidade__avatar" aria-hidden="true">{iniciais(motorista.nome)}</span>
@@ -481,13 +479,7 @@ export function Motoristas() {
               <p>{motorista.email || "E-mail não informado"}</p>
             </div>
 
-            <span
-              className={`motorista-status motorista-status--${classeStatus(
-                motorista.status,
-              )}`}
-            >
-              {statusLegivel(motorista.status)}
-            </span>
+            <StatusMotorista motoristaId={motorista.id} status={motorista.status} legivel={statusLegivel} classe={classeStatus} />
           </header>
 
           <div className="motorista-detalhe-campos cartao-identidade__conteudo">
@@ -537,6 +529,8 @@ export function Motoristas() {
             </div>
           </div>
         </section>
+
+        <MotoristaDisponibilidade motorista={motorista} perfil={perfil} onAtualizarCadastro={retry} />
 
         <section className="motorista-detalhe-painel">
           <header className="motorista-detalhe-secao__cabecalho">
@@ -640,8 +634,8 @@ export function Motoristas() {
   return (
     <section className="motoristas-pagina">
       {confirmacaoRemocao && (
-        <div className="motorista-remocao-overlay">
-          <section className="motorista-remocao-dialog" role="alertdialog" aria-modal="true" aria-labelledby="motorista-remocao-titulo" aria-describedby="motorista-remocao-descricao">
+        <DialogMotorista rotulo="motorista-remocao-titulo" descricao="motorista-remocao-descricao" ocupado={removendoMotorista} onFechar={() => setConfirmacaoRemocao(null)}>
+          <section className="motorista-remocao-dialog">
             <h2 id="motorista-remocao-titulo">{confirmacaoRemocao.etapa === 1 ? 'Confirmar remoção' : 'Confirmação final'}</h2>
             <p id="motorista-remocao-descricao">{confirmacaoRemocao.etapa === 1 ? `Deseja iniciar a remoção de ${confirmacaoRemocao.motorista.nome}?` : `Esta ação removerá ${confirmacaoRemocao.motorista.nome} do cadastro. Deseja concluir?`}</p>
             {erroRemocao && <p role="alert">{erroRemocao}</p>}
@@ -654,7 +648,7 @@ export function Motoristas() {
               )}
             </div>
           </section>
-        </div>
+        </DialogMotorista>
       )}
       <header className="motoristas-cabecalho">
         <div>
@@ -711,7 +705,7 @@ export function Motoristas() {
             </p>
 
             <form onSubmit={cadastrarMotorista}>
-              <div className="motorista-modal__grade">
+              <fieldset disabled={salvandoCadastro} className="motorista-modal__grade md-fieldset">
                 <label>
                   Nome completo
                   <input
@@ -762,6 +756,7 @@ export function Motoristas() {
                     type="email"
                     placeholder="motorista@frota.gov.br"
                     autoComplete="off"
+                    readOnly={editando}
                     value={novoMotorista.email}
                     onChange={(evento) =>
                       setNovoMotorista({
@@ -770,7 +765,7 @@ export function Motoristas() {
                       })
                     }
                   />
-                  <small>Precisa ser um usuário com perfil Motorista.</small>
+                  <small>{editando ? "O vínculo é definido no cadastro." : "Precisa ser um usuário com perfil Motorista."}</small>
                 </label>
 
                 <label>
@@ -795,11 +790,12 @@ export function Motoristas() {
                     onChange={(evento) =>
                       setNovoMotorista({
                         ...novoMotorista,
-                        categoria_cnh: evento.target.value,
+                        categoria_cnh: categoriaParaFormulario(evento.target.value),
                       })
                     }
                   >
-                    {["A", "B", "C", "D", "E", "AB", "AC", "AD", "AE"].map(
+                    <option value="" disabled>Selecione a categoria</option>
+                    {categoriasFormulario.map(
                       (categoria) => (
                         <option key={categoria} value={categoria}>
                           {categoria}
@@ -835,13 +831,14 @@ export function Motoristas() {
                       })
                     }
                   >
+                    <option value="">Não informado</option>
                     <option value="DISPONIVEL">Disponível</option>
                     <option value="EM_VIAGEM">Em viagem</option>
                     <option value="FOLGA">Folga</option>
                     <option value="AFASTADO">Afastado</option>
                   </Select>
                 </label>
-              </div>
+              </fieldset>
 
               {salvandoCadastro && (
                 <p role="status">
@@ -910,7 +907,7 @@ export function Motoristas() {
             </span>
           </div>
           <strong>{disponiveis}</strong>
-          <small>Livres para atribuição</small>
+          <small>Status operacional disponível</small>
         </article>
 
         <article className="motoristas-indicador">
@@ -1016,7 +1013,7 @@ export function Motoristas() {
         </div>
       )}
 
-      {!carregando && motoristasFiltrados.length > 0 && (
+      {!carregando && !erro && motoristasFiltrados.length > 0 && (
         <div className="motoristas-grade">
           {motoristasFiltrados.map((motorista, indice) => {
             const chave =
@@ -1038,13 +1035,7 @@ export function Motoristas() {
                   <span className="motorista-avatar" aria-hidden="true">
                     {iniciais(motorista.nome)}
                   </span>
-                  <span
-                    className={`motorista-status motorista-status--${classeStatus(
-                      motorista.status,
-                    )}`}
-                  >
-                    {statusLegivel(motorista.status)}
-                  </span>
+                  <StatusMotorista motoristaId={motorista.id} status={motorista.status} legivel={statusLegivel} classe={classeStatus} />
                 </div>
 
                 <h2>{motorista.nome || "Motorista"}</h2>
@@ -1140,7 +1131,7 @@ export function Motoristas() {
                     className="motorista-detalhes-botao"
                     onClick={() => {
                       setMenuMotoristaAberto(null);
-                      setMotoristaSelecionado(motorista);
+                      navegar(rotaMotorista(motorista.id));
                     }}
                   >
                     Ver detalhes
@@ -1226,6 +1217,10 @@ export function Motoristas() {
                             />
                           </svg>
                           <span>Remover</span>
+                        </button>
+                        <button type="button" className="motorista-card__menu-item" role="menuitem" onClick={() => { setMenuMotoristaAberto(null); navegar(rotaMotorista(motorista.id)); }}>
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18M8 15h2M14 15h2" /></svg>
+                          Escalas e situação profissional
                         </button>
                       </div>
                     )}
