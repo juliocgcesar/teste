@@ -7,6 +7,8 @@ import { buscarVeiculos, cadastrarVeiculo as salvarVeiculo, salvarFotoVeiculo, t
 import type { VeiculoDto } from "../../shared/services/veiculos.service";
 import { VehiclePhoto, VehiclePhotoInput } from './VehiclePhoto';
 import { VehicleDetails } from "./VehicleDetails";
+import { navegar } from '../../app/routes/router';
+import { ROTAS } from '../../app/routes/rotas';
 import { VehicleStatusBadge, vehicleTitle, vehicleTypeLabel, formatarQuilometragem } from "./VehiclePresentation";
 import "./Veiculos.css";
 
@@ -46,13 +48,14 @@ function normalizarStatus(status?: string | null) {
 }
 
 /** Apresenta a frota e confirma alteracoes somente apos resposta validada. */
-export function Veiculos() {
+export function Veiculos({veiculoId,baseManutencoes = ROTAS.manutencoesGestor}: {veiculoId?:string;baseManutencoes?:string} = {}) {
   const {data:veiculos,setData:setVeiculos,loading:carregando,error:erro,retry} = useRemoteData<Veiculo[]>(buscarVeiculos, []);
   const [erroFormulario, setErro] = useState('');
   const [aviso, setAviso] = useState('');
   const [busca, setBusca] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("TODOS");
   const [filtroTipo, setFiltroTipo] = useState("TODOS");
+  const [filtroAtivo, setFiltroAtivo] = useState("TODOS");
   const [filtroSvo, setFiltroSvo] = useState("TODOS");
   const [veiculoSelecionado, setVeiculoSelecionado] =
     useState<Veiculo | null>(null);
@@ -110,9 +113,11 @@ export function Veiculos() {
         (filtroSvo === "SVO" && veiculo.is_svo === true) ||
         (filtroSvo === "ADMINISTRATIVO" && veiculo.is_svo !== true);
 
-      return combinaBusca && combinaStatus && combinaTipo && combinaSvo;
+      const situacao = veiculo.ativo == null ? "SEM_SITUACAO" : veiculo.ativo ? "ATIVO" : "INATIVO";
+      const combinaAtivo = filtroAtivo === "TODOS" || situacao === filtroAtivo;
+      return combinaBusca && combinaStatus && combinaTipo && combinaSvo && combinaAtivo;
     });
-  }, [busca, filtroSvo, filtroStatus, filtroTipo, veiculos]);
+  }, [busca, filtroSvo, filtroStatus, filtroTipo, filtroAtivo, veiculos]);
 
   const totalDisponiveis = veiculos.filter(
     (veiculo) => normalizarStatus(veiculo.status) === "DISPONIVEL",
@@ -177,11 +182,21 @@ export function Veiculos() {
     }
   }
 
-  if (veiculoSelecionado) {
+  const selecionado = veiculoId ? veiculos.find(v => v.id === veiculoId) : veiculoSelecionado;
+  if (veiculoId && !selecionado) {
+    return <section className="veiculos-pagina">
+      <button className="btn btn--secundario" type="button" onClick={() => navegar(ROTAS.veiculosGestor)}>Voltar para veículos</button>
+      {carregando ? <p role="status">Carregando veículo...</p>
+        : erro ? <p role="alert">{erro} <button type="button" onClick={retry}>Tentar novamente</button></p>
+        : <p role="alert">Veículo não encontrado.</p>}
+    </section>;
+  }
+  if (selecionado) {
     return (
       <VehicleDetails
-        veiculo={veiculoSelecionado}
-        aoVoltar={() => setVeiculoSelecionado(null)}
+        veiculo={selecionado}
+        baseManutencoes={baseManutencoes}
+        aoVoltar={() => veiculoId ? navegar(ROTAS.veiculosGestor) : setVeiculoSelecionado(null)}
         fotoVersao={fotoVersao}
         aoSalvarFoto={() => setFotoVersao(v => v + 1)}
         aoAtualizar={(atualizado) => {
@@ -320,6 +335,16 @@ export function Veiculos() {
           </Select>
         </label>
 
+        <label>
+          <span className="veiculos-somente-leitor">Filtrar situação cadastral</span>
+          <Select value={filtroAtivo} onChange={(evento) => setFiltroAtivo(evento.target.value)}>
+            <option value="TODOS">Todas as situações cadastrais</option>
+            <option value="ATIVO">Ativo</option>
+            <option value="INATIVO">Inativo</option>
+            <option value="SEM_SITUACAO">Sem situação informada</option>
+          </Select>
+        </label>
+
         <span className="veiculos-resultado">
           {veiculosFiltrados.length} de {veiculos.length} veículos
         </span>
@@ -340,7 +365,7 @@ export function Veiculos() {
         <div className="veiculos-vazio">
           <h2>{veiculos.length ? "Nenhum resultado encontrado" : "Nenhum veículo cadastrado"}</h2>
           <p>{veiculos.length ? "Ajuste a busca ou os filtros para encontrar um veículo." : "Cadastre um veículo para começar a organizar a frota."}</p>
-          {(busca || filtroStatus !== "TODOS" || filtroTipo !== "TODOS" || filtroSvo !== "TODOS") && <button type="button" className="veiculos-botao-secundario" onClick={() => { setBusca(""); setFiltroStatus("TODOS"); setFiltroTipo("TODOS"); setFiltroSvo("TODOS"); }}>Limpar filtros</button>}
+          {(busca || filtroStatus !== "TODOS" || filtroTipo !== "TODOS" || filtroSvo !== "TODOS" || filtroAtivo !== "TODOS") && <button type="button" className="veiculos-botao-secundario" onClick={() => { setBusca(""); setFiltroStatus("TODOS"); setFiltroTipo("TODOS"); setFiltroSvo("TODOS"); setFiltroAtivo("TODOS"); }}>Limpar filtros</button>}
         </div>
       )}
 

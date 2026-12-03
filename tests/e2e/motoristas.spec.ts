@@ -55,10 +55,21 @@ for(const width of [390,768,1280]) {
     await page.getByRole('searchbox').fill(name);
     const card=page.locator('.motorista-card').filter({hasText:name});
     await expect(card).toBeVisible();
+    await selecionarOpcao(page.getByLabel('Filtrar grupo operacional'), 'SEM_GRUPO');
+    await expect(card).toBeVisible();
+    await sql`UPDATE public.motorista SET grupo_operacional = 'AMBOS', categoria_cnh = 'AB' WHERE nome = ${name}`;
+    await page.reload();
+    await page.getByRole('searchbox').fill(name);
+    await selecionarOpcao(page.getByLabel('Filtrar grupo operacional'), 'SVO');
+    await expect(card).toHaveCount(0);
+    await selecionarOpcao(page.getByLabel('Filtrar grupo operacional'), 'AMBOS');
+    await selecionarOpcao(page.getByLabel('Filtrar categoria CNH'), 'AB');
+    await expect(card).toBeVisible();
     await expect(card).toContainText('Histórico de chamados indisponível');
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.screenshot({path:info.outputPath(`motoristas-${width}.png`),fullPage:true});
     await card.getByRole('button',{name:'Ver detalhes'}).click();
+    await expect(page).toHaveURL(/\/admin\/motoristas\/\d+$/);
     await expect(page.getByRole('heading',{name})).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.screenshot({path:info.outputPath(`motorista-detalhes-${width}.png`),fullPage:true});
@@ -84,11 +95,11 @@ test('consulta anterior não apaga um cadastro já confirmado',async({page})=>{
   let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
   let started!:()=>void;const pending=new Promise<void>(resolve=>{started=resolve;});
   let cancelled!:()=>void;const aborted=new Promise<void>(resolve=>{cancelled=resolve;});
-  let primeiraConsulta = true;
+  let primeiraConsultaInterceptada=false;
   page.on('requestfailed',request=>{if(request.url().endsWith('/api/motoristas'))cancelled();});
   await page.route('**/api/motoristas',async route=>{
-    if(route.request().method()!=='GET' || !primeiraConsulta)return route.continue();
-    primeiraConsulta = false;
+    if(route.request().method()!=='GET' || primeiraConsultaInterceptada) return route.continue();
+    primeiraConsultaInterceptada=true;
     started();await gate;
     await route.fulfill({status:200,contentType:'application/json',body:'{"data":[]}'});
   });

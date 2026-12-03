@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { evidenciaArquivoSchema } from '../../modules/viagens/viagens.evidencias.schemas.js';
-import { command, database, root, verifiedSql, verifyContainer } from './verify-test-db.js';
+import { command, database, isS10, root, verifiedSql, verifyContainer } from './verify-test-db.js';
 
 const { containerId } = verifyContainer();
 const supabase = resolve(root, 'backend/src/database/supabase');
@@ -93,10 +93,15 @@ function fingerprints(db: string, legacyProjection = false) {
     WHERE schemaname IN ('public', 'fsph_test_harness')
     ORDER BY schemaname, tablename
   `).split(/\r?\n/);
+  const newColumns: Record<string, string[]> = {
+    'public.abastecimento': ['criado_por_id'],
+    'public.motorista': ['grupo_operacional'],
+    'public.veiculo': ['ativo', 'capacidade_tanque'],
+  };
   return Object.fromEntries(tables.map(table => {
     assert.match(table, /^(public|fsph_test_harness)\.[a-z_][a-z0-9_]*$/);
-    const projection = legacyProjection && table === 'public.abastecimento'
-      ? "to_jsonb(row_data) - 'criado_por_id'" : 'to_jsonb(row_data)';
+    const columns = legacyProjection ? newColumns[table] ?? [] : [];
+    const projection = columns.reduce((expression, column) => expression + " - '" + column + "'", 'to_jsonb(row_data)');
     const result = query(db, `
       SELECT count(*) || '|' || encode(sha256(convert_to(
         coalesce(string_agg(digest, '' ORDER BY digest), ''), 'UTF8')), 'hex')
@@ -173,11 +178,20 @@ function verifyRecovery(db: string, checkUpgrade?: () => void, task = 'SCRUM-204
   });
 }
 
-function rehearseFilePilot() {
-  transaction(pilot, `
+function criarLedgerDeEnsaio(db: string) {
+  const grants = isS10 ? `
+    GRANT USAGE ON SCHEMA fsph_test_harness TO postgres;
+    GRANT SELECT ON fsph_test_harness.migrations TO postgres;
+  ` : '';
+  transaction(db, `
     CREATE SCHEMA fsph_test_harness;
     CREATE TABLE fsph_test_harness.migrations (name text PRIMARY KEY, sha256 text NOT NULL);
+    ${grants}
   `);
+}
+
+function rehearseFilePilot() {
+  criarLedgerDeEnsaio(pilot);
   applyMigrations(pilot, migrations);
   transaction(pilot, readFileSync(resolve(supabase, 'seed.sql'), 'utf8'));
   const fixtures = resolve(root, 'backend/tests/database/fixtures');
@@ -325,10 +339,7 @@ function rehearseUpgrade() {
   const approval = migrations.findIndex(({ name }) => name === '20261104000001_add_status_aprovada.sql');
   assert.ok(approval > 0 && approval < cutoff && cutoff < migrations.length, 'Verifique as revisões no manifesto.');
   const pending = migrations.slice(cutoff);
-  transaction(legacy, `
-    CREATE SCHEMA fsph_test_harness;
-    CREATE TABLE fsph_test_harness.migrations (name text PRIMARY KEY, sha256 text NOT NULL);
-  `);
+  criarLedgerDeEnsaio(legacy);
   applyMigrations(legacy, migrations.slice(0, approval));
   transaction(legacy, `
     INSERT INTO public.solicitacao_viagem
@@ -359,6 +370,10 @@ function rehearseUpgrade() {
     assert.equal(query(legacy, `
       SELECT count(*) FROM public.abastecimento WHERE criado_por_id IS NOT NULL
     `), '0', 'Autoria indevidamente preenchida no legado.');
+    assert.equal(query(legacy, 'SELECT count(*) FROM public.motorista WHERE grupo_operacional IS NOT NULL'),
+      '0', 'Grupo operacional indevidamente preenchido no legado.');
+    assert.equal(query(legacy, 'SELECT count(*) FROM public.veiculo WHERE ativo IS NOT NULL OR capacidade_tanque IS NOT NULL'),
+      '0', 'Campos novos de veículo indevidamente preenchidos no legado.');
     for (const table of ['anexo', 'documento_historico', 'anotacao']) {
       assert.match(after['public.' + table] ?? '', /^0\|/, 'A migration não deve copiar dados para ' + table);
     }

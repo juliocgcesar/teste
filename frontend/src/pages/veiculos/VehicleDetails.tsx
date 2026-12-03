@@ -10,6 +10,7 @@ import { VehiclePhoto, VehiclePhotoInput } from './VehiclePhoto';
 import { salvarFotoVeiculo, type FotoVeiculo } from '../../shared/services/veiculos.service';
 import { VehicleStatusBadge, vehicleTitle, vehicleTypeLabel, formatarQuilometragem } from './VehiclePresentation';
 import { Anotacoes } from '../../shared/components/Anotacoes';
+import { ManutencoesVeiculo } from '../manutencoes/Manutencoes';
 import './VehicleDetails.css';
 
 function campo(valor: string | number | null | undefined) {
@@ -21,10 +22,11 @@ function data(valor: string | null) {
 }
 
 /** Apresenta os dados reais do veículo e as consultas disponíveis para a gestão da frota. */
-export function VehicleDetails({ veiculo, aoVoltar, aoAtualizar, fotoVersao, aoSalvarFoto }: {
+export function VehicleDetails({ veiculo, aoVoltar, aoAtualizar, fotoVersao, aoSalvarFoto, baseManutencoes = ROTAS.manutencoesGestor }: {
   veiculo: VeiculoDto;
   aoVoltar: () => void;
   fotoVersao: number;
+  baseManutencoes?: string;
   aoSalvarFoto: () => void;
   aoAtualizar?: (veiculo: VeiculoDto) => void;
 }) {
@@ -38,7 +40,7 @@ export function VehicleDetails({ veiculo, aoVoltar, aoAtualizar, fotoVersao, aoS
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
-  const [form, setForm] = useState({ placa: veiculo.placa, marca: veiculo.marca, modelo: veiculo.modelo, status: veiculo.status ?? '', capacidade_passageiros: veiculo.capacidade_passageiros?.toString() ?? '', vinculo: veiculo.vinculo, fornecedor_locacao: veiculo.fornecedor_locacao ?? '' });
+  const [form, setForm] = useState({ placa: veiculo.placa, marca: veiculo.marca ?? '', modelo: veiculo.modelo, status: veiculo.status ?? '', capacidade_passageiros: veiculo.capacidade_passageiros?.toString() ?? '', vinculo: veiculo.vinculo, fornecedor_locacao: veiculo.fornecedor_locacao ?? '' });
   const dialogo = useRef<HTMLDialogElement>(null);
   const botaoEditar = useRef<HTMLButtonElement>(null);
   function fecharEdicao() { dialogo.current?.close(); setFoto(null); setEditando(false); requestAnimationFrame(() => botaoEditar.current?.focus()); }
@@ -46,7 +48,7 @@ export function VehicleDetails({ veiculo, aoVoltar, aoAtualizar, fotoVersao, aoS
   async function salvar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault(); setErro(''); setSalvando(true);
     try {
-      const atualizado = await atualizarVeiculo(veiculo.id, { placa: form.placa.trim(), marca: form.marca.trim(), modelo: form.modelo.trim(), ...(form.status ? { status: form.status } : {}), ...(form.capacidade_passageiros ? { capacidade_passageiros: Number(form.capacidade_passageiros) } : {}), vinculo: form.vinculo, ...(form.vinculo === 'LOCADO' ? { fornecedor_locacao: form.fornecedor_locacao.trim() } : {}) });
+      const atualizado = await atualizarVeiculo(veiculo.id, { placa: form.placa.trim(), ...(form.marca.trim() ? { marca: form.marca.trim() } : {}), modelo: form.modelo.trim(), ...(form.status ? { status: form.status } : {}), ...(form.capacidade_passageiros && Number(form.capacidade_passageiros) !== veiculo.capacidade_passageiros ? { capacidade_passageiros: Number(form.capacidade_passageiros) } : {}), vinculo: form.vinculo, ...(form.vinculo === 'LOCADO' ? { fornecedor_locacao: form.fornecedor_locacao.trim() } : {}) });
       aoAtualizar?.(atualizado);
       if (foto) {
         try { await salvarFotoVeiculo(veiculo.id, foto); aoSalvarFoto(); setFoto(null); }
@@ -86,8 +88,9 @@ export function VehicleDetails({ veiculo, aoVoltar, aoAtualizar, fotoVersao, aoS
         <p className="vehicle-details__eyebrow">Frota / Detalhes do veículo</p>
         <h1 ref={tituloRef} tabIndex={-1}>{vehicleTitle(veiculo.marca, veiculo.modelo)}</h1>
         <p className="vehicle-details__plate">{campo(veiculo.placa)}</p>
+        <p className="vehicle-details__note">Status cadastral</p>
         <div className="vehicle-details__tags"><VehicleStatusBadge status={veiculo.status} /><span>{vehicleTypeLabel(veiculo.tipo)}</span><span>{veiculo.is_svo === null ? 'Não informada' : veiculo.is_svo ? 'SVO' : 'Administrativo'}</span></div>
-    {aoAtualizar && <button ref={botaoEditar} type="button" className="vehicle-details__edit" onClick={() => { setForm({ placa: veiculo.placa, marca: veiculo.marca, modelo: veiculo.modelo, status: veiculo.status ?? '', capacidade_passageiros: veiculo.capacidade_passageiros?.toString() ?? '', vinculo: veiculo.vinculo, fornecedor_locacao: veiculo.fornecedor_locacao ?? '' }); setErro(''); setEditando(true); }}>Editar veículo</button>}
+    {aoAtualizar && <button ref={botaoEditar} type="button" className="vehicle-details__edit" onClick={() => { setForm({ placa: veiculo.placa, marca: veiculo.marca ?? '', modelo: veiculo.modelo, status: veiculo.status ?? '', capacidade_passageiros: veiculo.capacidade_passageiros?.toString() ?? '', vinculo: veiculo.vinculo, fornecedor_locacao: veiculo.fornecedor_locacao ?? '' }); setErro(''); setEditando(true); }}>Editar veículo</button>}
       </div>
       <div className="vehicle-details__summary"><span>Quilometragem atual</span><strong>{formatarQuilometragem(veiculo.quilometragem_atual)}</strong><small>Ano {campo(veiculo.ano)}</small></div>
     </header>
@@ -95,9 +98,9 @@ export function VehicleDetails({ veiculo, aoVoltar, aoAtualizar, fotoVersao, aoS
     {aviso && <p role="status">{aviso}</p>}
     {editando && <dialog ref={dialogo} className="vehicle-details__dialog" aria-labelledby="vehicle-edit-title" onCancel={evento => { if (salvando) evento.preventDefault(); else fecharEdicao(); }}>
       <form onSubmit={salvar}><h2 id="vehicle-edit-title">Editar veículo</h2><div className="vehicle-details__form">
-        {(['placa', 'marca', 'modelo'] as const).map(chave => <label key={chave}>{chave[0].toUpperCase() + chave.slice(1)}<input required value={form[chave]} onChange={e => setForm({ ...form, [chave]: e.target.value })} /></label>)}
+        {(['placa', 'marca', 'modelo'] as const).map(chave => <label key={chave}>{chave[0].toUpperCase() + chave.slice(1)}<input required={chave !== 'marca' || veiculo.marca !== null} value={form[chave]} onChange={e => setForm({ ...form, [chave]: e.target.value })} /></label>)}
         <label>Status<Select value={form.status} onChange={e => setForm({ ...form, status: e.target.value as typeof form.status })}><option value="" disabled>Não informado</option><option value="DISPONIVEL">Disponível</option><option value="EM_VIAGEM">Em viagem</option><option value="EM_MANUTENCAO">Em manutenção</option><option value="INDISPONIVEL">Indisponível</option></Select></label>
-        <label>Capacidade de passageiros<input type="number" min="1" step="1" value={form.capacidade_passageiros} onChange={e => setForm({ ...form, capacidade_passageiros: e.target.value })} /></label>
+        <label>Capacidade de passageiros<input type="number" min={veiculo.capacidade_passageiros === 0 ? 0 : 1} step="1" value={form.capacidade_passageiros} onChange={e => setForm({ ...form, capacidade_passageiros: e.target.value })} /></label>
         <label>Vínculo<Select value={form.vinculo} onChange={e => setForm({ ...form, vinculo: e.target.value as typeof form.vinculo })}><option value="PROPRIO">Próprio</option><option value="LOCADO">Locado</option></Select></label>
         {form.vinculo === 'LOCADO' && <label>Fornecedor de locação<input required value={form.fornecedor_locacao} onChange={e => setForm({ ...form, fornecedor_locacao: e.target.value })} /></label>}
       </div><VehiclePhotoInput foto={foto} onChange={setFoto} />{erro && <p role="alert">{erro}</p>}<div className="vehicle-details__actions"><button type="button" disabled={salvando} onClick={fecharEdicao}>Cancelar</button><button type="submit" disabled={salvando}>{salvando ? 'Salvando...' : 'Salvar alterações'}</button></div></form>
@@ -111,11 +114,9 @@ export function VehicleDetails({ veiculo, aoVoltar, aoAtualizar, fotoVersao, aoS
       </section>)}
     </article>
 
+    <p className="vehicle-details__note">A disponibilidade para viagens e despachos é verificada conforme a operação e pode ser bloqueada por manutenções ou reservas.</p>
+    <ManutencoesVeiculo key={veiculo.id} id={veiculo.id} base={baseManutencoes} />
     <div className="vehicle-details__columns">
-      <article className="vehicle-details__panel">
-        <div className="vehicle-details__heading"><div><h2><IconeGestor nome="manutencao" tamanho={18} /> Manutenção</h2><p>Acompanhamento do veículo</p></div></div>
-        <p className="vehicle-details__empty">A consulta de manutenção por veículo ainda não está disponível.</p>
-      </article>
       <article className="vehicle-details__panel">
         <div className="vehicle-details__heading"><div><h2><IconeGestor nome="abastecimentos" tamanho={18} /> Abastecimentos</h2><p>Registros associados a este veículo</p></div><a href={ROTAS.abastecimentosGestor}>Abrir abastecimentos →</a></div>
         {abastecimentos.loading && <p role="status">Carregando abastecimentos...</p>}

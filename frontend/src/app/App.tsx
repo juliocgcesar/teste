@@ -13,6 +13,9 @@ import {
   lerRotaSolicitacao,
   lerRotaAprovarSolicitacao,
   lerRotaMotorista,
+  lerRotaManutencao,
+  lerRotaDetalheVeiculo,
+  baseManutencoes,
 } from "./routes/rotas";
 import { AuthSkeleton } from "./AuthSkeleton";
 import { AdminLayout } from "../layouts/administrador/AdminLayout";
@@ -77,6 +80,11 @@ const DocumentosGestor = lazy(() =>
     default: module.DocumentosGestor,
   })),
 );
+
+const Manutencoes = lazy(() => import("../pages/manutencoes/Manutencoes").then(module => ({
+  default: module.Manutencoes,
+})));
+
 const Veiculos = lazy(() =>
   import("../pages/veiculos/Veiculos").then((module) => ({
     default: module.Veiculos,
@@ -403,6 +411,13 @@ function AppContent({
     sessao.perfil === "ADM" ? AdminLayout : GestorLayout;
   // Notificações
   if (caminho === ROTAS.notificacoes) {
+    if (sessao.perfil === "ATENDENTE_SVO") {
+      return (
+        <SvoLayout usuario={sessao}>
+          <Notificacoes visualSvo />
+        </SvoLayout>
+      );
+    }
     const Layout =
       sessao.perfil === "ADM"
         ? AdminLayout
@@ -455,6 +470,25 @@ function AppContent({
     );
   }
   // Veículos
+  const manutencao = lerRotaManutencao(caminho);
+  if (manutencao) {
+    return (
+      <LayoutOperacional usuario={sessao}>
+        <Manutencoes key={JSON.stringify([caminho, obterToken(), sessao.id, sessao.perfil])} {...manutencao} />
+      </LayoutOperacional>
+    );
+  }
+
+  const veiculoId = lerRotaDetalheVeiculo(caminho);
+  if (veiculoId !== null) {
+    return (
+      <LayoutOperacional usuario={sessao}>
+        <Veiculos key={JSON.stringify([veiculoId, obterToken(), sessao.id, sessao.perfil])}
+          veiculoId={veiculoId} baseManutencoes={baseManutencoes(sessao.perfil)} />
+      </LayoutOperacional>
+    );
+  }
+
   if (caminho === ROTAS.veiculosGestor) {
     return (
       <LayoutOperacional usuario={sessao}>
@@ -464,7 +498,8 @@ function AppContent({
         >
           Relatório de veículos
         </Link>
-        <Veiculos />
+
+        <Veiculos baseManutencoes={baseManutencoes(sessao.perfil)} />
       </LayoutOperacional>
     );
   }
